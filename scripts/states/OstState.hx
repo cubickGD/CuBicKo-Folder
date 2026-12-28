@@ -1,4 +1,4 @@
-// OstState.hx v6.21 — reproductor de OST (1280x720). Va en scripts/states/
+// OstState.hx v6.30 — reproductor de OST (1280x720). Va en scripts/states/
 // Textos en lang/cbk_en|es|pt.lang (idioma del CBK HUD Editor, ingles por defecto)
 // Imagenes en images/ost/. Secciones: data/weeks/freeplay/  Canciones: data/weeks/
 import funkin.FunkinAssets;
@@ -6,6 +6,7 @@ import funkin.Mods;
 import haxe.Json;
 import sys.io.File;
 import openfl.media.Sound;
+import openfl.text.TextField;
 import StringTools;
 import Reflect;
 import sys.FileSystem;
@@ -13,6 +14,10 @@ import Sys;
 import haxe.Log;
 import lime.media.AudioBuffer;
 import flixel.FlxCamera;
+import funkin.data.NoteSkin;
+import funkin.utils.NoteUtil;
+import funkin.objects.note.Note;
+import funkin.objects.note.StrumNote;
 import funkin.data.ClientPrefs;
 
 var VOLVER:String = "CBKModMenu";   // state al que regresa
@@ -43,10 +48,32 @@ var imagenSec:FlxSprite;
 var iconos:Array<Dynamic> = [];
 var botones:Array<Dynamic> = [];
 var stereo:FlxSprite = null;   // fondo del A-Bot
-var vis:Dynamic = null;        // ABotVis (igual que en CBKModMenu)
-var visFallo:Bool = false;
-var visReal:Bool = false;      // true = las barras siguen el audio
-var barrasVis:Array<Dynamic> = [];   // barras que si se ven, pegadas al monitor
+// visualizador propio: un analizador por cada pista (instrumental y voces)
+var N_BARRAS:Int = 28;
+var visPistas:Array<Dynamic> = [];    // {snd, canal, an}
+var barrasVis:Array<FlxSprite> = [];
+var topesVis:Array<FlxSprite> = [];
+var barrasArriba:Array<FlxSprite> = [];   // capa degradada con el color del enemigo
+// visualizador de pantalla completa (solo con la lista escondida)
+var fondoBarras:Array<FlxSprite> = [];
+var fondoArriba:Array<FlxSprite> = [];
+var fondoTopes:Array<FlxSprite> = [];
+var COLOR_PICO:Int = 0xFFFFFFFF;
+var colorAntes:Array<Int> = [0xFF5CFF4A, 0xFF4AFFFF];    // [enemigo, jugador]
+var colorNuevo:Array<Int> = [0xFF5CFF4A, 0xFF4AFFFF];
+var mezcla:Float = 1.0;
+var claveColor:String = "";
+// ---- Lyrics ----
+var letraTxt:FlxText = null;
+var letraCaja:FlxSprite = null;
+var letraFin:Float = 0.0;     // ms en que se borra
+var visAltos:Array<Float> = [];       // altura que se ve (suavizada)
+var visMeta:Array<Float> = [];        // altura medida
+var visTopes:Array<Float> = [];
+var visReloj:Float = 0;
+var visBaseX:Float = 0;
+var visBaseY:Float = 0;
+var relojSync:Float = 0;
 var sel:Int = 0;
 var sonando:Int = -1;    // posicion dentro de cola
 var pausado:Bool = false;
@@ -59,12 +86,16 @@ var relojFila:Float = 0.0;
 var conVoces:Bool = true;
 var conInst:Bool = true;
 var velocidad:Float = 1.0;
-var modo:String = "SPEED";      // hongo: SPEED (velocidad) o SEEK (saltar 10 s)
+var modo:String = "SEEK";       // hongo: SEEK (saltar 10 s), SONG (cambiar cancion) o SPEED (velocidad)
 var terminada:Bool = false;  // la cancion llego al final
-var capa:Array<Dynamic> = [];   // dibujo del menu / manual abierto
+var capa:Array<Dynamic> = [];   // dibujo del menu abierto
 var zonas:Array<Dynamic> = [];  // lo que se puede tocar en esa capa
-var vista:String = "";          // "" cerrado, "mas", "manual", "tema"
-var temaIdx:Int = 0;
+var vista:String = "";          // "" cerrado, "mas", "secciones", "buscar"
+var busqueda:String = "";
+var hallados:Array<Dynamic> = [];  // {c, lista, i}
+var pagBusca:Int = 0;
+var campo:TextField = null;    // campo invisible: abre el teclado del celular
+var teclasSonido:Array<Dynamic> = null;
 var tareas:Array<Dynamic> = [];       // pasos para cargar la cancion (uno por frame)
 var totalTareas:Int = 1;
 var cargandoC:Dynamic = null;         // cancion que se esta cargando
@@ -86,7 +117,9 @@ var momentoToque:Float = 0.0;
 
 // ---- Beats de pantalla ----
 var beats:Bool = true;       // zoom de camara al ritmo (se guarda en saves/ost.sol)
-var golpe:Float = 0.0;
+var golpe:Float = 0.0;       // zoom de la camara (fondo)
+var golpeHud:Float = 0.0;    // zoom del HUD
+var camHUD:FlxCamera = null; // todo menos el fondo
 var ultimoBeat:Int = -1;
 
 // ---- Fondo: flashes, beats del HUD y cambio de color ----
@@ -116,6 +149,11 @@ var giroTxt:FlxText;
 
 // ---- Chart ----
 var mapaBpm:Array<Dynamic> = []; // {t, bpm, beat}
+var bpmMapa:Dynamic = null;   // mapa del que sale el numero en pantalla
+var bpmVisto:Float = 0.0;     // numero que se esta mostrando
+var bpmSale:Float = 0.0;      // desde donde empezo el cambio
+var bpmMeta:Float = 0.0;      // BPM real en este momento
+var bpmPaso:Float = 1.0;      // 0..1
 var mesaImg:FlxSprite = null;
 var ligero:Bool = false;              // menos fps y efectos, sin A-Bot ni beats, audio por partes
 var fpsAntes:Int = 60;
@@ -131,9 +169,20 @@ var etiquetas:Array<String> = [];   // que hace cada paso de "tareas"
 // (en los scripts, una var debe ir antes de las funciones que la usan)
 // ---- AJUSTES DE LAS FISICAS ----
 var cacheCarpeta:Dynamic = new StringMap();
-var cacheTemas:Array<Dynamic> = null;
 var ultimaResta:Int = -1;
 var chartActual:Dynamic = null;   // chart de la cancion cargada
+
+// ---- Strums a los lados (solo con el tocadisco al centro) ----
+var strums:Array<StrumNote> = [];    // 0-3 enemigo (izquierda), 4-7 jugador (derecha)
+var strumVivas:Array<Dynamic> = [];  // notas en pantalla
+var capaColas:FlxSpriteGroup = null;
+var capaFlechas:FlxSpriteGroup = null;
+var capaCabezas:FlxSpriteGroup = null;
+var strumLista:Array<Dynamic> = [];  // {t, largo, col}
+var strumChart:Dynamic = null;
+var strumDesde:Int = 0;
+var strumAntes:Float = 0.0;
+var strumLineas:Int = 2;             // 2 normales; 3 o 4 si el chart trae strums extra (8-11, 12-15)
 
 var vinilo:FlxSprite; var cara:Dynamic = null; var robotChico:FlxSprite;
 var flechaIzq:FlxSprite; var flechaDer:FlxSprite; var volverTxt:FlxText;
@@ -212,6 +261,8 @@ function acomodar():Void {
     var centro:Float = FlxG.width / 2 - 789;   // 789 = centro del vinilo
     corrido = derecha + (centro - derecha) * avance;
     acomodarMesa();
+    ponerAlturaLetra();
+    aplicarOpacidad();
     var p:Float = -325 * avance;
     panel.x = p;
     tituloTxt.x = p;
@@ -459,6 +510,27 @@ function beatEn(t:Float):Float {
     if (i < 0) return t / 600;
     var m:Dynamic = mapaBpm[i];
     return m.beat + (t - m.t) * m.bpm / 60000;
+}
+
+// el contador sube o baja poco a poco cuando la cancion cambia de BPM
+function actualizarBpm(elapsed:Float):Void {
+    if (bpmTxt == null || sonando < 0 || cargando() || mapaBpm.length == 0 || FlxG.sound.music == null) return;
+    var t:Float = girando ? giroMeta : FlxG.sound.music.time;
+    var i:Int = mapaBpm.length - 1;
+    while (i > 0 && mapaBpm[i].t > t) i--;
+    var real:Float = mapaBpm[i].bpm;
+    if (bpmMapa != mapaBpm) {   // cancion nueva: sin animacion
+        bpmMapa = mapaBpm;
+        bpmVisto = bpmSale = bpmMeta = real;
+        bpmPaso = 1;
+    } else if (real != bpmMeta) {
+        bpmSale = bpmVisto;
+        bpmMeta = real;
+        bpmPaso = 0;
+    }
+    bpmPaso = Math.min(1, bpmPaso + elapsed / 0.8);   // 0.8 segundos por cambio
+    bpmVisto = bpmSale + (bpmMeta - bpmSale) * bpmPaso;
+    bpmTxt.text = "BPM: " + (bpmPaso < 1 ? Math.round(bpmVisto) : bpmMeta);
 }
 
 // prueba varias formas de abrir un audio; null si ninguna funciona
@@ -721,6 +793,32 @@ function ponerImagen():Void {
     entrar(imagenSec, 0, -70, 0);
 }
 
+function nuevaBarra(degradado:Bool):FlxSprite {
+    var b:FlxSprite = new FlxSprite();
+    if (degradado) {
+        // blanco que se desvanece hacia abajo: al tenirlo se funde con el color de la base
+        b.makeGraphic(1, 64, 0x00000000, true);
+        for (y in 0...64) b.pixels.setPixel32(0, y, (Std.int(255 * (63 - y) / 63) << 24) | 0xFFFFFF);
+        b.dirty = true;
+        b.antialiasing = false;
+    } else b.makeGraphic(1, 1, 0xFFFFFFFF);
+    return b;
+}
+
+// se crea antes del panel y la mesa para que quede detras de todo
+function crearVisFondo():Void {
+    fondoBarras = []; fondoArriba = []; fondoTopes = [];
+    for (i in 0...N_BARRAS) {
+        for (lista in [fondoBarras, fondoArriba, fondoTopes]) {
+            var b:FlxSprite = nuevaBarra(lista == fondoArriba);
+            b.visible = false;
+            b.cameras = [FlxG.camera];
+            add(b);
+            lista.push(b);
+        }
+    }
+}
+
 // fondo del A-Bot dentro del monitor
 function ponerStereo(monitor:FlxSprite):Void {
     stereo = new FlxSprite().loadGraphic(Paths.image("characters/abot/stereoBG"));
@@ -730,43 +828,88 @@ function ponerStereo(monitor:FlxSprite):Void {
     stereo.setPosition(monitor.x + (monitor.width - stereo.width) / 2,
         monitor.y + (monitor.height - stereo.height) / 2);
     poner(stereo);
-    barrasVis = [];
-    for (i in 0...7) {
-        var b:FlxSprite = new FlxSprite().makeGraphic(1, 1, 0xFFFFFFFF);
-        b.color = 0xFF5CFF4A;
-        b.visible = false;
-        add(b);
-        barrasVis.push(b);
+    visBaseX = stereo.offset.x;
+    visBaseY = stereo.offset.y;
+    barrasVis = []; barrasArriba = []; topesVis = []; visAltos = []; visMeta = []; visTopes = [];
+    claveColor = "";
+    for (i in 0...N_BARRAS) {
+        for (lista in [barrasVis, barrasArriba, topesVis]) {
+            var b:FlxSprite = nuevaBarra(lista == barrasArriba);
+            b.visible = false;
+            add(b);
+            lista.push(b);
+        }
+        visAltos.push(0.0); visMeta.push(0.0); visTopes.push(0.0);
     }
 }
 
-// ABotVis solo mide el audio; las barras se dibujan aqui, siempre dentro del monitor
-function moverBarras():Void {
-    if (stereo == null) return;
-    var sw:Float = stereo.width;
-    var sh:Float = stereo.height;
-    var paso:Float = sw * 0.86 / 7;
+// color del icono de un personaje (se guarda para no volver a leerlo)
+function colorDe(icono:String, mod:String, reserva:Int):Int {
+    var nombre:String = mod + "/" + icono;
+    var guardado:Dynamic = colores.get(nombre);
+    if (guardado != null) return guardado;
+    var res:Int = reserva;
+    usarMod(mod);
+    try {
+        var ic:Dynamic = new HealthIcon(icono);
+        res = colorIcono(ic, nombre, reserva);
+        ic.destroy();
+    } catch(e:Dynamic) { colores.set(nombre, reserva); }
+    soltarMod(modOriginal);
+    return res;
+}
+
+// icono del jugador: el "healthicon" del player1 del chart
+function iconoJugador(personaje:String):String {
+    for (r in raices()) {
+        for (sub in ["/characters/", "/data/characters/"]) {
+            var j:Dynamic = leerJson(r.ruta + sub + personaje + ".json");
+            if (j == null) continue;
+            if (j.healthicon != null) return Std.string(j.healthicon);
+            if (j.healthIcon != null) return Std.string(j.healthIcon);
+        }
+    }
+    return personaje;
+}
+
+function mezclar(a:Int, b:Int, k:Float):Int {
+    var r:Int = Std.int(((a >> 16) & 255) * (1 - k) + ((b >> 16) & 255) * k);
+    var g:Int = Std.int(((a >> 8) & 255) * (1 - k) + ((b >> 8) & 255) * k);
+    var z:Int = Std.int((a & 255) * (1 - k) + (b & 255) * k);
+    return 0xFF000000 | (r << 16) | (g << 8) | z;
+}
+
+// sin cancion va pasando por las de la lista; con cancion usa la suya
+function colorearBarras(dt:Float):Void {
+    var c:Dynamic = actual;
+    if (c == null && canciones.length > 0) c = canciones[Std.int(tiempoAnim / 2.5) % canciones.length];
+    if (c != null) {
+        var chart:Dynamic = actual != null ? chartActual : null;
+        var p1:String = (chart != null && chart.player1 != null) ? Std.string(chart.player1) : "bf";
+        var nueva:String = c.mod + "/" + c.id + "/" + p1;
+        if (nueva != claveColor) {
+            claveColor = nueva;
+            colorAntes = [mezclar(colorAntes[0], colorNuevo[0], mezcla), mezclar(colorAntes[1], colorNuevo[1], mezcla)];
+            colorNuevo = [colorDe(c.icono, c.mod, c.color), colorDe(iconoJugador(p1), c.mod, 0xFF31B0D1)];
+            mezcla = 0;
+        }
+    }
+    mezcla = Math.min(1, mezcla + dt * 2);
+    var arriba:Int = mezclar(colorAntes[0], colorNuevo[0], mezcla);
+    var abajo:Int = mezclar(colorAntes[1], colorNuevo[1], mezcla);
     for (i in 0...barrasVis.length) {
-        var b:Dynamic = barrasVis[i];
-        var m:Dynamic = vis != null ? vis.members[i] : null;
-        b.visible = m != null && m.visible && m.animation.curAnim != null;
-        if (!b.visible) continue;
-        var alto:Float = sh * 0.72 * (6 - m.animation.curAnim.curFrame) / 6;
-        b.cameras = stereo.cameras;
-        b.alpha = opaco;
-        b.scale.set(paso * 0.7, alto);
-        b.updateHitbox();
-        b.setPosition(stereo.x + sw * 0.07 + paso * (i + 0.15), stereo.y + sh * 0.86 - alto);
+        barrasVis[i].color = abajo;
+        barrasArriba[i].color = arriba;
+        topesVis[i].color = COLOR_PICO;
+        fondoBarras[i].color = abajo;
+        fondoArriba[i].color = arriba;
+        fondoTopes[i].color = COLOR_PICO;
     }
 }
 
+// se sueltan los analizadores (al saltar, pausar o cambiar el canal de audio)
 function abotSoltar():Void {
-    if (vis != null) {
-        try { vis.dumpSound(); } catch(e:Dynamic) {}
-        try { remove(vis, true); vis.destroy(); } catch(e2:Dynamic) {}
-    }
-    vis = null;
-    visFallo = false;
+    visPistas = [];
 }
 
 // sin datos en memoria el analizador cierra el juego, asi que se revisa antes
@@ -779,38 +922,149 @@ function hayDatos(snd:Dynamic):Bool {
     return false;
 }
 
-// visualizador del mod menu: se crea sobre la musica que suena y se ajusta al stereo
-function abotMostrar():Void {
-    var snd:Dynamic = FlxG.sound.music;
-    if (ligero || vis != null || visFallo || stereo == null || snd == null || !snd.playing) return;
+// canal de audio con datos en memoria, o null (sin datos el analizador cierra el juego)
+function canalDe(snd:Dynamic):Dynamic {
+    if (!hayDatos(snd)) return null;
+    return Reflect.getProperty(snd, "_channel");
+}
+
+// niveles 0..1 de una pista; el analizador se rehace si el canal cambio
+function nivelesDe(snd:Dynamic, meta:Array<Float>):Bool {
+    var canal:Dynamic = canalDe(snd);
+    if (canal == null) return false;
+    var p:Dynamic = null;
+    for (q in visPistas) if (q.snd == snd) p = q;
+    if (p == null) { p = {snd: snd, canal: null, an: null}; visPistas.push(p); }
     try {
-        var cls:Dynamic = Type.resolveClass("funkin.objects.stageobjects.ABotVis");
-        vis = Type.createInstance(cls, [snd, false]);
-        var base:Array<Dynamic> = [];
-        for (m in vis.members) base.push({x: m.x, y: m.y});
-        var mnx:Float = 99999.0; var mny:Float = 99999.0; var mxx:Float = -99999.0; var mxy:Float = -99999.0;
-        for (i in 0...base.length) {
-            var m:Dynamic = vis.members[i]; var o:Dynamic = base[i];
-            mnx = Math.min(mnx, o.x); mny = Math.min(mny, o.y);
-            mxx = Math.max(mxx, o.x + m.frameWidth); mxy = Math.max(mxy, o.y + m.frameHeight);
+        if (p.canal != canal) {
+            p.canal = canal;
+            var cls:Dynamic = Type.resolveClass("extensions.funkinvis.SpectralAnalyzerEx");
+            p.an = Type.createInstance(cls, [Reflect.getProperty(canal, "__audioSource"), N_BARRAS, 1.0, 30]);
+            Reflect.setProperty(Reflect.getProperty(p.an, "audioClip"), "trackedSource", snd);
+            Reflect.setProperty(p.an, "minDb", -65);
+            Reflect.setProperty(p.an, "maxDb", -25);
+            Reflect.setProperty(p.an, "minFreq", 30);
+            Reflect.setProperty(p.an, "maxFreq", 16000);
+            Reflect.setProperty(p.an, "fftN", 1024);
         }
-        var k:Float = Math.min(stereo.width * 0.92 / Math.max(1.0, mxx - mnx), stereo.height * 0.84 / Math.max(1.0, mxy - mny));
-        var ox:Float = stereo.x + (stereo.width - (mxx - mnx) * k) * 0.5;
-        var oy:Float = stereo.y + (stereo.height - (mxy - mny) * k) * 0.5;
-        for (i in 0...base.length) {
-            var m2:Dynamic = vis.members[i]; var o2:Dynamic = base[i];
-            m2.scale.set(k, k); m2.updateHitbox();
-            m2.setPosition(ox + (o2.x - mnx) * k, oy + (o2.y - mny) * k);
-        }
-        for (m in vis.members) m.cameras = [];   // no se dibujan: ver moverBarras
-        add(vis);
-        aplicarOpacidad();
-        visReal = hayDatos(snd);
-        if (visReal) vis.initAnalyzer();
+        if (p.an == null) return false;
+        var niveles:Array<Dynamic> = p.an.getLevels();
+        var total:Int = Std.int(Math.min(N_BARRAS, niveles.length));
+        for (i in 0...total) if (niveles[i].value > meta[i]) meta[i] = niveles[i].value;
+        return total > 0;
     } catch(e:Dynamic) {
-        visFallo = true;
-        registrar("[OST] A-Bot: " + Std.string(e));
+        p.an = null;   // no se reintenta hasta que cambie el canal
+        registrar("[OST] visualizador: " + Std.string(e));
     }
+    return false;
+}
+
+// mide instrumental + voces; la pista silenciada no cuenta
+function medirAudio():Void {
+    var meta:Array<Float> = [];
+    for (i in 0...N_BARRAS) meta.push(0.0);
+    var activo:Bool = sonando >= 0 && !pausado && !girando && FlxG.sound.music != null && FlxG.sound.music.playing;
+    if (activo && !FlxG.sound.muted && FlxG.sound.volume > 0) {
+        var oidas:Array<Dynamic> = [];
+        if (conInst) oidas.push(FlxG.sound.music);
+        if (conVoces) for (v in voces) if (v.playing) oidas.push(v);
+        var leido:Bool = false;
+        for (snd in oidas) if (nivelesDe(snd, meta)) leido = true;
+        // si no se puede leer el audio, las barras golpean con el beat
+        if (!leido && oidas.length > 0) {
+            var pos:Float = beatEn(FlxG.sound.music.time);
+            var caida:Float = 1 - (pos - Math.floor(pos));
+            for (i in 0...N_BARRAS) meta[i] = caida * (0.35 + 0.5 * Math.abs(Math.sin(i * 0.7 + Math.floor(pos))));
+        }
+    }
+    visMeta = meta;
+}
+
+// se mide a 30 por segundo y se dibuja cada frame: sube rapido y baja suave
+function moverBarras(elapsed:Float):Void {
+    if (stereo == null) return;
+    var dt:Float = Math.min(elapsed, 0.05);
+    if (!ligero) {
+        visReloj += dt;
+        if (visReloj >= 1 / 30) { visReloj = 0; medirAudio(); }
+    }
+    var sw:Float = stereo.width;
+    var sh:Float = stereo.height;
+    var paso:Float = sw * 0.86 / N_BARRAS;
+    var base:Float = stereo.y + sh * 0.86 - (stereo.offset.y - visBaseY);
+    var x0:Float = stereo.x + sw * 0.07 - (stereo.offset.x - visBaseX);
+    var libre:Bool = actual == null && !cargando();
+    colorearBarras(dt);
+    for (i in 0...barrasVis.length) {
+        var meta:Float = ligero ? 0.0 : visMeta[i];
+        // sin cancion las barras juegan solas
+        if (libre && !ligero)
+            meta = 0.12 + 0.8 * Math.abs(Math.sin(tiempoAnim * 2.6 + i * 0.45) * Math.sin(tiempoAnim * 1.3 - i * 0.23));
+        var vel:Float = meta > visAltos[i] ? 28 : 9;
+        visAltos[i] += (meta - visAltos[i]) * (1 - Math.exp(-vel * dt));
+        visTopes[i] = Math.max(visAltos[i], visTopes[i] - dt * 0.7);
+        var alto:Float = sh * 0.72 * visAltos[i];
+        var b:FlxSprite = barrasVis[i];
+        var t:FlxSprite = topesVis[i];
+        var a:FlxSprite = barrasArriba[i];
+        b.visible = alto >= 2;
+        a.visible = b.visible;
+        t.visible = sh * 0.72 * visTopes[i] >= 2;
+        for (o in [b, a, t]) { o.cameras = stereo.cameras; o.alpha = opaco * (1 - avance); }
+        if (b.visible) {
+            b.scale.set(paso * 0.72, alto);
+            b.updateHitbox();
+            b.setPosition(x0 + paso * (i + 0.14), base - alto);
+            a.scale.set(paso * 0.72, alto / 64);
+            a.updateHitbox();
+            a.setPosition(x0 + paso * (i + 0.14), base - alto);
+        }
+        if (t.visible) {
+            t.scale.set(paso * 0.72, 2);
+            t.updateHitbox();
+            t.setPosition(x0 + paso * (i + 0.14), base - sh * 0.72 * visTopes[i] - 2);
+        }
+    }
+    moverVisFondo();
+}
+
+function moverVisFondo():Void {
+    var paso:Float = FlxG.width / N_BARRAS;
+    for (i in 0...fondoBarras.length) {
+        var alto:Float = FlxG.height * 0.85 * visAltos[i];
+        var pico:Float = FlxG.height * 0.85 * visTopes[i];
+        var x:Float = paso * (i + 0.1);
+        var b:FlxSprite = fondoBarras[i];
+        var a:FlxSprite = fondoArriba[i];
+        var t:FlxSprite = fondoTopes[i];
+        b.visible = avance > 0.01 && alto >= 2;
+        a.visible = b.visible;
+        t.visible = avance > 0.01 && pico >= 2;
+        if (b.visible) {
+            b.scale.set(paso * 0.8, alto);
+            b.updateHitbox();
+            b.setPosition(x, FlxG.height - alto);
+            a.scale.set(paso * 0.8, alto / 64);
+            a.updateHitbox();
+            a.setPosition(x, FlxG.height - alto);
+            b.alpha = a.alpha = 0.55 * avance;   // suave para que se vean las notas
+        }
+        if (t.visible) {
+            t.scale.set(paso * 0.8, 5);
+            t.updateHitbox();
+            t.setPosition(x, FlxG.height - pico - 5);
+            t.alpha = avance;
+        }
+    }
+}
+
+// las voces se separan del instrumental con los saltos y la velocidad: se corrigen
+function sincronizarVoces(elapsed:Float):Void {
+    relojSync += elapsed;
+    if (relojSync < 1) return;
+    relojSync = 0;
+    var t:Float = FlxG.sound.music.time;
+    for (v in voces) if (v.playing && t < v.length - 200 && Math.abs(v.time - t) > 80) v.time = t;
 }
 
 // vacia la lista; las filas se crean despues, una por una (cargarFila)
@@ -1061,10 +1315,19 @@ function onCreate():Void {
     fpsAntes = FlxG.drawFramerate;
     aplicarFps();
     cargarLista();
+    // FlxG.camera = fondo y visualizador; camHUD = todo lo demas
+    camHUD = new FlxCamera();
+    camHUD.bgColor = 0x00000000;
+    FlxG.cameras.add(camHUD, false);
+    FlxG.cameras.setDefaultDrawTarget(FlxG.camera, false);
+    FlxG.cameras.setDefaultDrawTarget(camHUD, true);
     fondo = caja(0, 0, FlxG.width, FlxG.height, 0xFFFFFFFF);
+    fondo.cameras = [FlxG.camera];
     fondo.color = fondoMeta;
     fondoFlash = caja(0, 0, FlxG.width, FlxG.height, 0xFFFFFFFF);   // debajo del panel y la mesa
     fondoFlash.alpha = 0;
+    fondoFlash.cameras = [FlxG.camera];
+    crearVisFondo();
     panel = caja(0, 0, 325, FlxG.height, 0xFF000000);
     panel.alpha = 0.6;
     armando = true;
@@ -1079,7 +1342,6 @@ function onCreate():Void {
     boton("vocals", "button_vocals", "buttonvocal", 1040, 111);
     boton("inst", "button_instrumental", "buttoninst", 1040, 178);
     boton("remix", "button_remix", "buttonremix", 1040, 239);
-    boton("manual", "button_manual", "buttonmanual", 1040, 344);
 
     img("monitor", 439, 534);
     var monitorDer:FlxSprite = img("monitor", 982, 536);
@@ -1108,6 +1370,14 @@ function onCreate():Void {
     volverTxt.text = tr("ost.back", "< BACK");
     masTxt = texto(FlxG.width - 232, 10, 220, 24, true);
     masTxt.text = tr("ost.more_things", "+ MÁS COSAS");
+    crearStrums();
+    letraCaja = new FlxSprite().makeGraphic(1, 1, 0xFF000000);
+    letraCaja.alpha = 0.65;
+    add(letraCaja);
+    letraTxt = new FlxText((FlxG.width - 800) / 2, FlxG.height - 50, 800, "", 30);
+    letraTxt.alignment = "center";
+    add(letraTxt);
+    quitarLetra();
     armarLista();
     acomodar();
     refrescar();
@@ -1130,7 +1400,9 @@ function atenuar(elapsed:Float):Void {
     var y:Float = FlxG.mouse.y;
     var apretado:Bool = FlxG.mouse.pressed;
     for (t in FlxG.touches.list) if (t != null) { x = t.x; y = t.y; apretado = t.pressed; break; }
-    if (girando || cargando() || (apretado && tocado(mesaImg, x, y))) quieto = 0;
+    var usando:Bool = apretado && !oculta && tocado(mesaImg, x, y);
+    if (apretado && oculta) for (b in botones) if (tocado(b.spr, x, y)) usando = true;
+    if (girando || cargando() || usando) quieto = 0;
     else quieto += elapsed;
     var meta:Float = (oculta && vista == "" && quieto > 2) ? 0.5 : 1;
     if (opaco == meta) { if (opaco == 1) return; }
@@ -1139,8 +1411,15 @@ function atenuar(elapsed:Float):Void {
 }
 
 function aplicarOpacidad():Void {
-    for (m in mesa) m.o.alpha = opaco;
-    if (cara != null) cara.alpha = opaco;
+    var textosMesa:Array<Dynamic> = [nomTxt, autorTxt, tiempoTxt, bpmTxt, velTxt, modoTxt, giroTxt];
+    for (m in mesa) {
+        var esBoton:Bool = false;
+        for (b in botones) if (b.spr == m.o) esBoton = true;
+        if (esBoton) m.o.alpha = opaco;
+        else if (textosMesa.indexOf(m.o) != -1) m.o.alpha = 1;
+        else m.o.alpha = opaco * (1 - avance);   // el tocadisco desaparece al centro
+    }
+    if (cara != null) cara.alpha = opaco * (1 - avance);
 }
 
 function refrescar():Void {
@@ -1153,6 +1432,7 @@ function refrescar():Void {
         fondoMeta = 0xFF000000 | ((c.color & 0xFEFEFE) >> 1);
     }
     bpmTxt.text = (c != null && c.bpm > 0) ? "BPM: " + c.bpm : "";
+    actualizarBpm(0);
     if (aviso != "") { nomTxt.text = tr("ost.load_failed", "COULD NOT LOAD"); autorTxt.text = aviso; }
     velTxt.text = "SPEED: " + velocidad + "x";
     modoTxt.text = "REMIX MODE: " + modo;
@@ -1169,6 +1449,7 @@ function ponerCara():Void {
     soltarMod(modOriginal);
     add(cara);
     acomodarMesa();
+    aplicarOpacidad();
     subirCapa();
 }
 
@@ -1424,8 +1705,19 @@ function irA(t:Float, sonar:Bool):Void {
     }
 }
 
+// pasados 5 s reinicia la cancion; antes de eso va a la anterior
+function anterior():Void {
+    if (sonando >= 0 && FlxG.sound.music != null && FlxG.sound.music.time > 5000) {
+        var seguir:Bool = !pausado;
+        reiniciar();
+        if (seguir) reproducir();
+    } else otraCancion(-1);
+}
+
 function flechas(dir:Int):Void {
-    if (modo == "SPEED") velocidad = FlxMath.bound(velocidad + 0.25 * dir, 0.5, 2.0);
+    if (modo == "SONG") {
+        if (dir > 0) otraCancion(1); else anterior();
+    } else if (modo == "SPEED") velocidad = FlxMath.bound(velocidad + 0.25 * dir, 0.5, 2.0);
     else if (sonando >= 0) irA(FlxMath.bound(FlxG.sound.music.time + 10000 * dir, 0, FlxG.sound.music.length - 200), !pausado);
 }
 
@@ -1496,9 +1788,16 @@ function rutaAjustes():String {
     return Sys.getCwd() + "saves/ost.sol";
 }
 
+function reiniciarZoom():Void {
+    golpe = 0;
+    golpeHud = 0;
+    FlxG.camera.zoom = 1;
+    if (camHUD != null) camHUD.zoom = 1;
+}
+
 function cambiarBeats():Void {
     beats = !beats;
-    if (!beats) { golpe = 0; FlxG.camera.zoom = 1; }
+    if (!beats) reiniciarZoom();
     guardarAjustes();
 }
 
@@ -1517,6 +1816,15 @@ function guardarAjustes():Void {
 function acomodarMesa():Void {
     if (mesaImg == null) return;
     for (m in mesa) m.o.setPosition(m.x + corrido, m.y);
+    // con la lista escondida los datos de la cancion suben al centro
+    var textosMesa:Array<Dynamic> = [nomTxt, autorTxt, tiempoTxt, bpmTxt, velTxt, modoTxt, giroTxt];
+    var destinos:Array<Dynamic> = [[458, 66], [458, 100], [559, 126], [458, 186], [330, 186], [700, 186], [458, 270]];
+    for (i in 0...textosMesa.length) {
+        var o:Dynamic = textosMesa[i];
+        if (o == null) continue;
+        o.x += (destinos[i][0] - o.x) * avance;
+        o.y += (destinos[i][1] - o.y) * avance;
+    }
     if (cara != null) {
         // centrado por el frame: el offset propio del HealthIcon no lo desalinea
         var base:Float = 155 / cara.frameWidth;
@@ -1526,6 +1834,40 @@ function acomodarMesa():Void {
         cara.x = 789 + corrido - cara.frameWidth / 2;
         cara.y = 305 - cara.frameHeight / 2;
     }
+    acomodarBotones();
+}
+
+// los botones pasan del tocadisco a una fila grande abajo
+function acomodarBotones():Void {
+    if (robotChico == null) return;
+    var orden:Array<Dynamic> = [];
+    for (id in ["vocals", "inst", "slow", "play", "pause", "speed", "remix"])
+        for (b in botones) if (b.id == id) orden.push(b);
+    var sumaW:Float = 0;
+    var maxH:Float = 1;
+    for (b in orden) { sumaW += b.spr.frameWidth; maxH = Math.max(maxH, b.spr.frameHeight); }
+    var hueco:Float = 10;
+    var izq:Float = 130;                      // deja libre "< BACK"
+    var der:Float = robotChico.x - 16;        // y el robot
+    var huecos:Float = hueco * (orden.length - 1);
+    // como mucho 100 px de alto, para no tapar las flechas en downscroll
+    var grande:Float = Math.min(1.4, Math.min((der - izq - huecos) / Math.max(1, sumaW), 100 / maxH));
+    var x:Float = (izq + der - (sumaW * grande + huecos)) / 2;
+    for (b in orden) {
+        var k:Float = 1 + (grande - 1) * avance;
+        b.spr.scale.set(k, k);
+        b.spr.updateHitbox();
+        var y:Float = FlxG.height - 8 - b.spr.frameHeight * grande;
+        b.spr.setPosition((b.x + corrido) * (1 - avance) + x * avance, b.y * (1 - avance) + y * avance);
+        x += b.spr.frameWidth * grande + hueco;
+    }
+}
+
+// las lyrics suben para no quedar encima de los botones
+function ponerAlturaLetra():Void {
+    if (letraTxt == null) return;
+    letraTxt.y = FlxG.height - letraTxt.height - 10 - 110 * avance;
+    letraCaja.y = letraTxt.y - 4;
 }
 
 // ---- Memoria ----
@@ -1546,9 +1888,10 @@ function reiniciar():Void {
     ajustar();
     pausado = true;
     empezada = false;
-    ultimoBeat = -1; golpe = 0;
-    FlxG.camera.zoom = 1;
+    ultimoBeat = -1;
+    reiniciarZoom();
     ultimaResta = -1;
+    fondoReiniciar();
     refrescar();
 }
 
@@ -1614,7 +1957,39 @@ function fondoCargar(carpeta:String):Void {
     fondoReiniciar();
 }
 
+// evento de lyrics: value1 = texto; value2 = color (#RRGGBB) o segundos en pantalla
+function ponerLetra(e:Dynamic):Void {
+    if (letraTxt == null) return;
+    var frase:String = StringTools.replace(e.a, "\\n", "\n");
+    if (frase == "") { quitarLetra(); return; }
+    var col:Int = 0xFFFFFFFF;
+    var seg:Float = 6;
+    if (StringTools.startsWith(e.b, "#") || StringTools.startsWith(e.b, "0x")) {
+        var hex:String = StringTools.startsWith(e.b, "#") ? e.b.substr(1) : e.b.substr(2);
+        if (hex.length == 8) hex = hex.substr(2);
+        var n:Dynamic = Std.parseInt("0x" + hex);
+        if (n != null) col = 0xFF000000 | n;
+    } else if (evNum(e.b, 0) > 0) seg = evNum(e.b, 6);
+    letraFin = e.t + seg * 1000;
+    letraTxt.text = frase;
+    letraTxt.color = col;
+    ponerAlturaLetra();
+    var ancho:Float = Math.min(800, letraTxt.textField.textWidth + 36);
+    letraCaja.scale.set(ancho, letraTxt.height + 8);
+    letraCaja.updateHitbox();
+    letraCaja.setPosition((FlxG.width - ancho) / 2, letraTxt.y - 4);
+    letraTxt.visible = true;
+    letraCaja.visible = true;
+}
+
+function quitarLetra():Void {
+    if (letraTxt == null) return;
+    letraTxt.visible = false;
+    letraCaja.visible = false;
+}
+
 function fondoReiniciar():Void {
+    quitarLetra();
     fondoSig = 0;
     fondoUltimo = -1;
     fondoBeats = 4;
@@ -1629,12 +2004,25 @@ function destello(color:Int, dur:Float, fuerza:Float):Void {
     fondoFlash.alpha = fuerza;
 }
 
-function sumarGolpe(cuanto:Float):Void {
-    if (beats && !ligero && ClientPrefs.camZooms) golpe = Math.min(0.12, golpe + cuanto);
+function sumarGolpe(cam:Float, hud:Float):Void {
+    if (!beats || ligero || !ClientPrefs.camZooms) return;
+    golpe = Math.min(0.12, golpe + cam);
+    golpeHud = Math.min(0.12, golpeHud + hud);
+}
+
+// "duracion, intensidad" (value1 = camara, value2 = HUD)
+function sacudir(cam:FlxCamera, v:String):Void {
+    if (!beats || ligero || !ClientPrefs.camZooms) return;
+    var p:Array<String> = v.split(",");
+    if (p.length < 2) return;
+    var dur:Float = evNum(StringTools.trim(p[0]), 0);
+    var fuerza:Float = evNum(StringTools.trim(p[1]), 0);
+    if (dur > 0 && fuerza > 0 && cam != null) cam.shake(fuerza, dur);
 }
 
 // rapido = evento atrasado (salto en la cancion): sin flashes ni golpes
 function fondoEvento(e:Dynamic, rapido:Bool):Void {
+    if (e.n.indexOf("lyric") >= 0 || e.n.indexOf("subtitle") >= 0) { ponerLetra(e); return; }
     switch (e.n) {
         case "setcamerabop":   // value1 = intensidad, value2 = cada cuantos beats
             fondoFuerza = evNum(e.a, 1);
@@ -1645,9 +2033,12 @@ function fondoEvento(e:Dynamic, rapido:Bool):Void {
         case "bumpin offset":
             fondoFuerza = evNum(e.a, fondoFuerza);
         case "add camera zoom":
-            if (!rapido) sumarGolpe(evNum(e.a, 0.015) + evNum(e.b, 0.03));
+            if (!rapido) sumarGolpe(evNum(e.a, 0.015), evNum(e.b, 0.03));
+        case "screen shake":
+            // value1 = camara, value2 = HUD
+            if (!rapido) { sacudir(FlxG.camera, e.a); sacudir(camHUD, e.b); }
         case "add mult zoom":
-            if (!rapido) sumarGolpe(0.015 * evNum(e.a, 1));
+            if (!rapido) sumarGolpe(0.015 * evNum(e.a, 1), 0.03 * evNum(e.a, 1));
         case "camera flash":
             if (!rapido) destello(0xFFFFFF, evNum(e.b, 0.5), 0.85);
         case "flash":
@@ -1671,6 +2062,7 @@ function actualizarFondo(elapsed:Float):Void {
             fondoSig++;
             fondoEvento(e, t - e.t > 500);
         }
+        if (letraTxt != null && letraTxt.visible && t >= letraFin) quitarLetra();
     }
     if (flashAlfa > 0) {
         fondoFlash.alpha = Math.max(0, fondoFlash.alpha - flashAlfa * elapsed / flashDur);
@@ -1700,12 +2092,17 @@ function alRitmo(elapsed:Float):Void {
                 var fuerte:Bool = fondoBeats > 0 && b % fondoBeats == 0;
                 var nuevo:Float = fuerte ? 0.035 * fondoFuerza : (fondoBeats == 4 ? 0.015 : 0);
                 golpe = Math.max(golpe, Math.min(0.12, nuevo));
+                golpeHud = Math.max(golpeHud, Math.min(0.12, nuevo));
             }
         }
     }
     if (golpe > 0) {
         golpe = golpe < 0.001 ? 0 : golpe * Math.exp(-7 * elapsed);
         FlxG.camera.zoom = 1 + golpe;
+    }
+    if (golpeHud > 0) {
+        golpeHud = golpeHud < 0.001 ? 0 : golpeHud * Math.exp(-7 * elapsed);
+        if (camHUD != null) camHUD.zoom = 1 + golpeHud;
     }
 }
 
@@ -1725,8 +2122,7 @@ function accion(b:Dynamic):Void {
         case "slow": flechas(-1);
         case "vocals": conVoces = !conVoces; if (!conVoces) anim = "clickNo";
         case "inst": conInst = !conInst; if (!conInst) anim = "clickNo";
-        case "remix": modo = (modo == "SPEED") ? "SEEK" : "SPEED";
-        case "manual": abrir("manual");
+        case "remix": modo = modo == "SEEK" ? "SONG" : (modo == "SONG" ? "SPEED" : "SEEK");
     }
     b.spr.animation.play(anim);
     b.t = 0.15;
@@ -1734,51 +2130,6 @@ function accion(b:Dynamic):Void {
     refrescar();
     if (b.id == "remix") entrar(modoTxt, 0, 22, 0);
     else if ((b.id == "speed" || b.id == "slow") && modo == "SPEED") entrar(velTxt, 0, 22, 0);
-}
-
-// ---- Menu "MAS" y manual con un tutorial por cada cosa ----
-function temas():Array<Dynamic> {
-    if (cacheTemas != null) return cacheTemas;
-    var out:Array<Dynamic> = [];
-    var datosTemas:Array<Dynamic> = [
-        ["play", "PLAY", "Starts or resumes the loaded song. When a song ends, press it to hear it again. Key: SPACE."],
-        ["pause", "PAUSE", "Freezes the song and the disc. Press PLAY to continue. Key: SPACE."],
-        ["speed", "FORWARD / FASTER", "SPEED mode: raises the speed by 0.25 (up to 2x). SEEK mode: jumps 10 seconds ahead."],
-        ["slow", "BACK / SLOWER", "SPEED mode: lowers the speed by 0.25 (down to 0.5x). SEEK mode: jumps 10 seconds back."],
-        ["vocals", "VOICES", "Mutes or restores the voices. The button changes while they are muted."],
-        ["inst", "INSTRUMENTAL", "Mutes or restores the instrumental. The button changes while it is muted."],
-        ["remix", "REMIX MODE", "Switches the two arrow buttons between SPEED (change speed) and SEEK (jump 10 s)."],
-        ["manual", "MANUAL", "Opens this list. Pick any item to see where it is and what it does."],
-        ["sections", "SECTIONS", "The two arrows change the group of songs. Keys: LEFT and RIGHT."],
-        ["list", "SONG LIST", "Swipe to scroll and tap a song to load it, then press PLAY. Keys: UP, DOWN, ENTER."],
-        ["robot", "ROBOT", "Tap: hide or show the list. Hold half a second: turn auto-next on or off."],
-        ["disc", "DISC", "It spins with the song. Drag it in circles: right to go forward, left to rewind."],
-        ["time", "TIME AND SPEED", "Shows the time left and the current speed."],
-        ["info", "SONG INFO", "Shows the song name and BPM, or the reason it could not be loaded."],
-        ["abot", "A-BOT", "Shows the sound bars while the song plays."],
-        ["more", "+ MORE", "Actions without a button on the turntable: auto-next, previous and next song, restart and more."],
-        ["back", "BACK", "Stops the music and returns to the CBK menu. Key: ESC. Keys: SPACE play/pause, ENTER load, UP/DOWN song, LEFT/RIGHT list, A/D arrows, V vocals, I inst, R mode."]
-    ];
-    for (d in datosTemas) out.push({id: d[0], titulo: tr("ost.t_" + d[0], d[1]), texto: tr("ost.d_" + d[0], d[2])});
-    cacheTemas = out;
-    return out;
-}
-
-// donde esta en pantalla lo que se esta explicando
-function objetivo(id:String):Dynamic {
-    for (b in botones) if (b.id == id) return rect(b.spr);
-    switch (id) {
-        case "sections": return {x: flechaIzq.x, y: flechaIzq.y, w: flechaDer.x + flechaDer.width - flechaIzq.x, h: flechaIzq.height};
-        case "list": return oculta ? rect(robotChico) : {x: 0.0, y: ARRIBA - 10.0, w: 325.0, h: FlxG.height - ARRIBA - 30.0};
-        case "robot": return rect(robotChico);
-        case "disc": return rect(vinilo);
-        case "time": return {x: 417 + corrido, y: 495.0, w: 200.0, h: 125.0};
-        case "info": return {x: 610 + corrido, y: 535.0, w: 364.0, h: 115.0};
-        case "abot": return stereo != null ? rect(stereo) : null;
-        case "more": return rect(masTxt);
-        case "back": return {x: 8.0, y: 674.0, w: 110.0, h: 34.0};
-    }
-    return null;
 }
 
 function rect(o:Dynamic):Dynamic {
@@ -1822,53 +2173,121 @@ function abrir(cual:String):Void {
     cerrar();
     vista = cual;
     var cx:Float = FlxG.width / 2;
-    if (cual == "tema") { dibujarTema(); return; }
     if (cual == "secciones") { dibujarSecciones(); return; }
+    if (cual == "buscar") { dibujarBusqueda(); return; }
     fondoCapa(0, 0, FlxG.width, FlxG.height, 0xFF000000, 0.9);
-    letra(0, 30, FlxG.width, 40, cual == "manual" ? tr("ost.manual", "MANUAL") : tr("ost.more_things", "+ MÁS COSAS"));
-    var filas:Array<Dynamic> = [];
-    if (cual == "manual") {
-        var lista:Array<Dynamic> = temas();
-        for (i in 0...lista.length) filas.push(["tema" + i, lista[i].titulo]);
-    } else {
-        filas = [
-            ["mini", "MINI PLAYSTATE"],
-            ["beats", tr("ost.m_beats", "SCREEN BEATS: ") + (beats ? "ON" : "OFF")],
-            ["ligero", tr("ost.m_lite", "LITE MODE: ") + (ligero ? "ON" : "OFF")],
-            ["repetir", tr("ost.m_repeat", "REPEAT: ") + (repetir ? "ON" : "OFF")],
-            ["azar", tr("ost.m_random", "RANDOM SONG")],
-        ];
-    }
+    letra(0, 30, FlxG.width, 40, tr("ost.more_things", "+ MÁS COSAS"));
+    var filas:Array<Dynamic> = [
+        ["beats", tr("ost.m_beats", "SCREEN BEATS: ") + (beats ? "ON" : "OFF")],
+        ["ligero", tr("ost.m_lite", "LITE MODE: ") + (ligero ? "ON" : "OFF")],
+        ["repetir", tr("ost.m_repeat", "REPEAT: ") + (repetir ? "ON" : "OFF")],
+        ["azar", tr("ost.m_random", "RANDOM SONG")],
+        ["buscar", tr("ost.search", "SEARCH SONG")],
+    ];
     for (i in 0...filas.length) opcion(filas[i][0], filas[i][1], cx - 390 + (i % 2) * 400, 100 + Math.floor(i / 2) * 58, 380, 50);
     opcion("cerrar", tr("ost.close", "CLOSE"), cx - 100, 650, 200, 50);
 }
 
-function dibujarTema():Void {
-    var lista:Array<Dynamic> = temas();
-    var t:Dynamic = lista[temaIdx];
-    var r:Dynamic = objetivo(t.id);
-    var abajo:Bool = true;
-    if (r == null) fondoCapa(0, 0, FlxG.width, FlxG.height, 0xFF000000, 0.8);
-    else {
-        // se oscurece todo menos lo que se explica
-        fondoCapa(0, 0, FlxG.width, r.y, 0xFF000000, 0.8);
-        fondoCapa(0, r.y + r.h, FlxG.width, FlxG.height - r.y - r.h, 0xFF000000, 0.8);
-        fondoCapa(0, r.y, r.x, r.h, 0xFF000000, 0.8);
-        fondoCapa(r.x + r.w, r.y, FlxG.width - r.x - r.w, r.h, 0xFF000000, 0.8);
-        fondoCapa(r.x - 4, r.y - 4, r.w + 8, 4, 0xFFFFD84A, 1);
-        fondoCapa(r.x - 4, r.y + r.h, r.w + 8, 4, 0xFFFFD84A, 1);
-        fondoCapa(r.x - 4, r.y, 4, r.h, 0xFFFFD84A, 1);
-        fondoCapa(r.x + r.w, r.y, 4, r.h, 0xFFFFD84A, 1);
-        abajo = r.y + r.h / 2 < FlxG.height / 2;
+// ---- Buscador ----
+function buscar():Void {
+    hallados = [];
+    var q:String = clave(busqueda);
+    var vistos:Array<String> = [];
+    for (l in todas) for (i in 0...l.canciones.length) {
+        var c:Dynamic = l.canciones[i];
+        var k:String = c.mod + "/" + clave(c.id);
+        if (vistos.indexOf(k) != -1 || (q != "" && clave(c.id).indexOf(q) == -1)) continue;
+        vistos.push(k);
+        hallados.push({c: c, lista: l, i: i});
     }
-    var x:Float = FlxG.width / 2 - 360;
-    var y:Float = abajo ? FlxG.height - 250 : 20;
-    fondoCapa(x, y, 720, 230, 0xFF101010, 0.96);
-    letra(x, y + 14, 720, 30, (temaIdx + 1) + "/" + lista.length + "  " + t.titulo);
-    letra(x + 30, y + 64, 660, 22, t.texto);
-    opcion("prevTema", tr("ost.prev", "< PREVIOUS"), x + 20, y + 168, 216, 48);
-    opcion("indice", tr("ost.index", "LIST"), x + 252, y + 168, 216, 48);
-    opcion("sigTema", tr("ost.next", "NEXT >"), x + 484, y + 168, 216, 48);
+}
+
+function dibujarBusqueda():Void {
+    var cx:Float = FlxG.width / 2;
+    buscar();
+    var paginas:Int = Std.int(Math.max(1, Math.ceil(hallados.length / 6)));
+    pagBusca = (pagBusca + paginas) % paginas;
+    fondoCapa(0, 0, FlxG.width, FlxG.height, 0xFF000000, 0.95);
+    fondoCapa(cx - 500, 12, 800, 54, 0xFF222222, 1);
+    letra(cx - 500, 22, 800, 30, busqueda == "" ? tr("ost.search_hint", "TAP TO TYPE A SONG NAME") : busqueda + "_");
+    zonas.push({id: "teclado", x: cx - 500, y: 12, w: 800, h: 54});
+    opcion("cerrar", tr("ost.close", "CLOSE"), cx + 310, 14, 190, 50);
+    var ini:Int = pagBusca * 6;
+    for (i in ini...Std.int(Math.min(hallados.length, ini + 6))) {
+        var n:Int = i - ini;
+        opcion("res" + i, hallados[i].c.id, cx - 500 + (n % 2) * 510, 78 + Math.floor(n / 2) * 58, 490, 50);
+    }
+    if (hallados.length == 0) letra(0, 130, FlxG.width, 28, tr("ost.no_results", "NO RESULTS"));
+    if (paginas > 1) {
+        opcion("busAntes", "<", cx - 200, 254, 100, 50);
+        letra(cx - 90, 266, 180, 24, (pagBusca + 1) + "/" + paginas);
+        opcion("busSig", ">", cx + 100, 254, 100, 50);
+    }
+}
+
+// ---- Teclado del celular ----
+function enfocar():Void {
+    if (campo == null) {
+        campo = new TextField();
+        campo.type = "input";
+        campo.maxChars = 30;
+        campo.width = 200;
+        campo.height = 30;
+        campo.alpha = 0;
+        campo.needsSoftKeyboard = true;
+        campo.text = busqueda;
+        FlxG.stage.addChild(campo);
+        // para que los numeros y signos no cambien el volumen al escribir
+        teclasSonido = [FlxG.sound.muteKeys, FlxG.sound.volumeUpKeys, FlxG.sound.volumeDownKeys];
+        FlxG.sound.muteKeys = null;
+        FlxG.sound.volumeUpKeys = null;
+        FlxG.sound.volumeDownKeys = null;
+    }
+    FlxG.stage.focus = null;
+    FlxG.stage.focus = campo;
+    campo.setSelection(campo.text.length, campo.text.length);
+    campo.requestSoftKeyboard();
+}
+
+function quitarCampo():Void {
+    if (campo == null) return;
+    FlxG.stage.focus = null;
+    FlxG.stage.removeChild(campo);
+    campo = null;
+    FlxG.sound.muteKeys = teclasSonido[0];
+    FlxG.sound.volumeUpKeys = teclasSonido[1];
+    FlxG.sound.volumeDownKeys = teclasSonido[2];
+}
+
+// se revisa en cada frame lo escrito
+function leerCampo():Void {
+    if (vista != "buscar") { quitarCampo(); return; }
+    if (campo == null) return;
+    var t:String = StringTools.replace(StringTools.replace(campo.text, "\n", ""), "\r", "");
+    if (t != busqueda) {
+        busqueda = t;
+        pagBusca = 0;
+        abrir("buscar");
+    }
+    if (FlxG.keys.justPressed.ENTER && hallados.length > 0) irAResultado(0);
+}
+
+// va a la seccion de la cancion y la carga
+function irAResultado(n:Int):Void {
+    var r:Dynamic = hallados[n];
+    if (r == null) return;
+    cerrar();
+    filtro = "*";
+    listas = todas;
+    listaIdx = listas.indexOf(r.lista);
+    pagSec = 0;
+    canciones = r.lista.canciones;
+    sel = r.i;
+    oculta = false;
+    desliz = r.i * ALTO;
+    armarLista();
+    tocar(r.i, canciones);
+    refrescar();
 }
 
 // acceso rapido: imagen y nombre de cada seccion, 15 por pagina
@@ -1928,8 +2347,6 @@ function cambiarRepetir():Void {
 }
 
 function elegir(id:String):Void {
-    var total:Int = temas().length;
-    if (StringTools.startsWith(id, "tema")) { temaIdx = Std.parseInt(id.substr(4)); abrir("tema"); return; }
     if (StringTools.startsWith(id, "ir")) {
         var n:Int = Std.parseInt(id.substr(2));
         cerrar();
@@ -1937,17 +2354,18 @@ function elegir(id:String):Void {
         refrescar();
         return;
     }
+    if (StringTools.startsWith(id, "res")) { irAResultado(Std.parseInt(id.substr(3))); return; }
     switch (id) {
+        case "buscar": busqueda = ""; pagBusca = 0; abrir("buscar"); enfocar(); return;
+        case "teclado": enfocar(); return;
+        case "busAntes": pagBusca--; abrir("buscar"); enfocar(); return;
+        case "busSig": pagBusca++; abrir("buscar"); enfocar(); return;
         case "filtroAntes": cambiarFiltro(-1); abrir("secciones"); return;
         case "filtroSig": cambiarFiltro(1); abrir("secciones"); return;
         case "secciones": abrir("secciones"); return;
         case "pagAntes": pagSec--; abrir("secciones"); return;
         case "pagSig": pagSec++; abrir("secciones"); return;
         case "cerrar": cerrarAnim(); return;
-        case "mini": cerrar(); abrirMini(); return;
-        case "indice": abrir("manual"); return;
-        case "prevTema": temaIdx = (temaIdx + total - 1) % total; abrir("tema"); return;
-        case "sigTema": temaIdx = (temaIdx + 1) % total; abrir("tema"); return;
         case "salir": cerrar(); salir(); return;
         case "auto": auto = !auto;
         case "beats": cambiarBeats();
@@ -1959,7 +2377,7 @@ function elegir(id:String):Void {
             aplicarFps();
             abotSoltar();
         case "lista": oculta = !oculta; cerrar(); refrescar(); return;
-        case "antes": otraCancion(-1);
+        case "antes": anterior();
         case "despues": otraCancion(1);
         case "reiniciar": if (sonando >= 0) { tocar(sonando, cola); reproducir(); }
         case "normal": velocidad = 1.0; ajustar();
@@ -1970,34 +2388,15 @@ function elegir(id:String):Void {
     abrir("mas");
 }
 
-// el mini PlayState vive en scripts/substates/OstMini.hx
-function abrirMini():Void {
-    if (actual == null || chartActual == null || cargando()) return;
-    tocando = false;
-    golpe = 0;
-    FlxG.camera.zoom = 1;
-    var s:Dynamic = new ScriptedSubstate("OstMini");
-    s.scriptGroup.call("recibir", [{
-        cancion: actual, chart: chartActual, carpeta: carpetaDe(actual), mapaBpm: mapaBpm,
-        eventos: fondoEv, ligero: ligero, modOriginal: modOriginal,
-        pausado: function() return pausado,
-        velocidad: function() return velocidad,
-        terminada: function() return terminada,
-        alternar: function() { if (pausado) reproducir(); else pausar(); },
-        tecla: tecla
-    }]);
-    FlxG.state.persistentUpdate = false;
-    FlxG.state.openSubState(s);
-}
-
 function salir():Void {
     if (saliendo) return;
     saliendo = true;
+    actualizarStrums();   // se ocultan al salir
     salidaT = 0.45;
     cerrarCarga();
     cerrar();
     parar();
-    FlxG.camera.zoom = 1;
+    reiniciarZoom();
     for (e in entradas) if (e.o.offset != null) e.o.offset.set(e.ox, e.oy);
     entradas = [];
     var fuera:Array<Dynamic> = [];
@@ -2013,7 +2412,7 @@ function terminarSalida():Void {
     cerrarCarga();
     FlxG.drawFramerate = fpsAntes;
     FlxG.autoPause = pausaAuto;
-    FlxG.camera.zoom = 1;
+    reiniciarZoom();
     cerrar();
     parar();
     devolverGlobales();
@@ -2059,7 +2458,7 @@ function puntero(x:Float, y:Float, nuevo:Bool, apretado:Bool, soltado:Bool):Void
         if (soltado || !apretado) soltarGiro(); else girar(x, y);
         return;
     }
-    if (nuevo && vista == "" && sonando >= 0 && sobreDisco(x, y)) { empezarGiro(x, y); return; }
+    if (nuevo && vista == "" && sonando >= 0 && avance < 0.5 && sobreDisco(x, y)) { empezarGiro(x, y); return; }
     if (nuevo) {
         tocando = true; arrastro = false;
         momentoToque = tiempoAnim;
@@ -2081,13 +2480,11 @@ function teclasExtra():Void {
     if (k.D) tecla("speed");     // mas rapido / 10 s adelante
     if (k.V) tecla("vocals");    // voces si/no
     if (k.I) tecla("inst");      // instrumental si/no
-    if (k.R) tecla("remix");     // SPEED o SEEK
-    if (k.M) tecla("manual");
+    if (k.R) tecla("remix");     // SEEK, SONG o SPEED
     if (k.N) otraCancion(1);      // siguiente
-    if (k.B) otraCancion(-1);     // anterior
+    if (k.B) anterior();            // anterior
     if (k.Z) alAzar();            // al azar
     if (k.L) cambiarRepetir();    // repetir
-    if (k.F) abrirMini();         // mini PlayState
 }
 
 // hace lo mismo que tocar ese boton del tocadiscos
@@ -2095,8 +2492,255 @@ function tecla(id:String):Void {
     for (b in botones) if (b.id == id) { accion(b); return; }
 }
 
+// ---- Strums (siempre la skin de notas por defecto) ----
+// linea 0 = enemigo, 1 = jugador, 2 = extra izquierda, 3 = extra derecha
+function strumCentroX(col:Int):Float {
+    var linea:Int = Std.int(col / 4);
+    var tam:Float = 64;   // todos del mismo tamaño
+    var fila:Float = linea > 1 ? 4 * tam + 8 : 0;   // los extra van hacia el centro
+    var inicio:Float = (linea % 2 == 0) ? 16 + fila : FlxG.width - 16 - 4 * tam - fila;
+    return inicio + tam / 2 + (col % 4) * tam;
+}
+
+function strumCentroY():Float
+    return ClientPrefs.downScroll ? FlxG.height - 150 : 100;
+
+function crearStrums():Void {
+    capaColas = new FlxSpriteGroup();
+    capaFlechas = new FlxSpriteGroup();
+    capaCabezas = new FlxSpriteGroup();
+    for (g in [capaColas, capaFlechas, capaCabezas]) add(g);
+}
+
+function achicar(s:Dynamic, tam:Float):Void {
+    var k:Float = tam / Note.swagWidth;
+    s.scale.set(s.scale.x * k, s.scale.y * k);
+    s.updateHitbox();
+}
+
+function quitarPiezas(n:Dynamic):Void {
+    if (n.o == null) return;
+    if (n.o.cabeza != null) { capaCabezas.remove(n.o.cabeza, true); n.o.cabeza.destroy(); }
+    for (s in [n.o.cuerpo, n.o.punta]) if (s != null) { capaColas.remove(s, true); s.destroy(); }
+    var moldes:Array<Dynamic> = n.o.moldes;
+    for (m in moldes) m.destroy();
+    n.o = null;
+}
+
+function limpiarStrums():Void {
+    for (n in strumVivas) quitarPiezas(n);
+    strumVivas = [];
+    for (f in strums) { capaFlechas.remove(f, true); f.destroy(); }
+    strums = [];
+    strumLista = [];
+    strumChart = null;
+}
+
+// p: 0 = jugador, 1 = enemigo
+function leerStrums():Void {
+    limpiarStrums();
+    strumChart = chartActual;
+    strumDesde = 0;
+    strumLineas = 2;
+    if (chartActual == null) return;
+    // psych_v1 y nmv2: 0-3 siempre es el jugador. Charts viejos: depende de mustHitSection
+    var nuevo:Bool = chartActual.format == "psych_v1" || chartActual.format == "nmv2";
+    var secciones:Array<Dynamic> = chartActual.notes;
+    for (sec in secciones) {
+        if (sec == null || sec.sectionNotes == null) continue;
+        var notas:Array<Dynamic> = sec.sectionNotes;
+        for (n in notas) {
+            var dato:Int = Std.int(n[1]);
+            if (dato < 0 || dato > 15) continue;
+            var linea:Int = Std.int(dato / 4);
+            if (linea < 2) {
+                var jugador:Bool = linea == 0;
+                if (!nuevo && sec.mustHitSection != true) jugador = !jugador;
+                linea = jugador ? 1 : 0;
+            } else if (linea + 1 > strumLineas) strumLineas = linea + 1;
+            var largo:Float = n[2] != null ? n[2] : 0;
+            strumLista.push({t: n[0] + ClientPrefs.noteOffset, largo: largo, col: (dato % 4) + linea * 4, o: null});
+        }
+    }
+    strumLista.sort(function(a, b) return a.t > b.t ? 1 : (a.t < b.t ? -1 : 0));
+
+    try {
+        NoteUtil.noteskins.resize(0);
+        for (p in 0...2) {
+            NoteUtil.noteskins.push(new NoteSkin("default", 4, p));
+        }
+        for (col in 0...strumLineas * 4) {
+            var p:Int = (col >= 4 && col < 8) ? 0 : 1;
+            var f:StrumNote = new StrumNote(p, 0, 0, col % 4);
+            f.skin = NoteUtil.getSkinFromID(p);
+            f.texture = f.skin.noteTexture;
+            f.reloadNote();
+            f.playAnim("static", true);
+            achicar(f, 64);
+            f.setPosition(strumCentroX(col) - f.width / 2, strumCentroY() - f.height / 2);
+            f.scrollFactor.set();
+            capaFlechas.add(f);
+            strums.push(f);
+        }
+    } catch(e:Dynamic) { registrar("[OST] strums: " + Std.string(e)); }
+}
+
+// nombre de la animacion: "scroll" o "scroll0..3" segun la skin; si no existe ninguna, se crea
+function animNota(molde:Dynamic, anim:String, col:Int):String {
+    if (molde.animation.exists(anim)) return anim;
+    if (molde.animation.exists(anim + col)) return anim + col;
+    var color:String = ["purple", "blue", "green", "red"][col];
+    var prefijo:String = anim == "scroll" ? color + "0" : color + (anim == "hold" ? " hold piece" : " hold end");
+    if (anim == "holdend" && col == 0) prefijo = "pruple end hold";   // asi viene escrito en NOTE_assets
+    molde.animation.addByPrefix(anim, prefijo, 24, true);
+    return anim;
+}
+
+// Note crea la skin y sus animaciones, pero aqui no se dibuja sola:
+// lo que se ve es un FlxSprite normal que copia su aspecto
+function pieza(n:Dynamic, anim:String):FlxSprite {
+    var molde:Note = new Note(n.t, n.col % 4, null, anim != "scroll", false, (n.col >= 4 && n.col < 8) ? 0 : 1);
+    if (anim == "holdend") molde.isSustainEnd = true;
+    n.o.moldes.push(molde);
+    var nombre:String = animNota(molde, anim, n.col % 4);
+    molde.animation.play(nombre, true);
+    // motores nuevos: el color no va en "shader" sino en rgbGraphics, y un FlxSprite no lo dibuja
+    var rgb:Dynamic = Reflect.getProperty(molde, "rgbGraphics");
+    var usaRgb:Bool = molde.shader == null && rgb != null;
+    var s:Dynamic = usaRgb ? new StrumNote((n.col >= 4 && n.col < 8) ? 0 : 1, 0, 0, n.col % 4) : new FlxSprite();
+    s.frames = molde.frames;
+    s.animation.copyFrom(molde.animation);
+    s.animation.play(nombre, true);
+    if (usaRgb) {
+        s.rgbGraphics.setColors(rgb.getColors());
+        s.rgbGraphics.enabled = molde.rgbEnabled;
+    } else s.shader = molde.shader;
+    s.antialiasing = molde.antialiasing;
+    s.scale.set(molde.scale.x, molde.scale.y);
+    achicar(s, 64);
+    if (anim != "scroll") s.flipY = ClientPrefs.downScroll;
+    s.scrollFactor.set();
+    return s;
+}
+
+function crearPiezas(n:Dynamic):Void {
+    var o:Dynamic = {cabeza: null, cuerpo: null, punta: null, moldes: []};
+    n.o = o;
+    strumVivas.push(n);
+    try {
+        if (n.largo > 0) {
+            o.cuerpo = pieza(n, "hold");
+            o.punta = pieza(n, "holdend");
+            capaColas.add(o.cuerpo);
+            capaColas.add(o.punta);
+        }
+        o.cabeza = pieza(n, "scroll");
+        capaCabezas.add(o.cabeza);
+    } catch(e:Dynamic) { registrar("[OST] nota: " + Std.string(e)); }
+}
+
+function moverPiezas(n:Dynamic, t:Float, px:Float):Void {
+    var o:Dynamic = n.o;
+    var sentido:Float = ClientPrefs.downScroll ? -1 : 1;
+    var x:Float = strumCentroX(n.col);
+    var cy:Float = strumCentroY();
+    if (o.cabeza != null) {
+        o.cabeza.setPosition(x - o.cabeza.width / 2, cy + sentido * (n.t - t) * px - o.cabeza.height / 2);
+        o.cabeza.visible = t < n.t;
+        o.cabeza.alpha = avance;
+    }
+    if (o.cuerpo == null || o.punta == null) return;
+    var desde:Float = (Math.max(t, n.t) - t) * px;
+    var hasta:Float = (n.t + n.largo - t) * px;
+    var largo:Float = Math.max(0, hasta - desde - o.punta.height);
+    o.cuerpo.visible = t < n.t + n.largo && largo > 0;
+    o.punta.visible = t < n.t + n.largo;
+    o.cuerpo.scale.y = largo / o.cuerpo.frameHeight;
+    o.cuerpo.updateHitbox();
+    o.cuerpo.setPosition(x - o.cuerpo.width / 2, ClientPrefs.downScroll ? cy - desde - largo : cy + desde);
+    o.punta.setPosition(x - o.punta.width / 2, ClientPrefs.downScroll ? cy - desde - largo - o.punta.height : cy + desde + largo);
+    o.cuerpo.alpha = 0.6 * avance;
+    o.punta.alpha = 0.6 * avance;
+}
+
+// la flecha toma el color de la nota que se "toca"
+function pintarStrum(f:Dynamic, molde:Dynamic):Void {
+    try { f.copyNoteColor(molde); }
+    catch(e:Dynamic) {
+        var rgb:Dynamic = Reflect.getProperty(molde, "rgbGraphics");
+        if (rgb != null) f.rgbGraphics.setColors(rgb.getColors());
+    }
+}
+
+// velocidad de scroll en el ms t, con los eventos "Change Scroll Speed"
+// value1 = multiplicador de la velocidad del chart, value2 = segundos de transicion
+function velScrollEn(t:Float):Float {
+    var base:Float = chartActual != null && chartActual.speed != null ? chartActual.speed : 1.5;
+    var desde:Float = base;
+    var meta:Float = base;
+    var inicio:Float = 0.0;
+    var dur:Float = 0.0;
+    for (e in fondoEv) {
+        if (e.t > t) break;
+        if (e.n != "change scroll speed") continue;
+        // si la transicion anterior no habia terminado, se parte de donde iba
+        var k:Float = dur > 0 ? Math.min(1, (e.t - inicio) / dur) : 1;
+        desde = desde + (meta - desde) * k;
+        meta = base * evNum(e.a, 1);
+        dur = evNum(e.b, 0) * 1000;
+        inicio = e.t;
+    }
+    var avanceVel:Float = dur > 0 ? Math.min(1, (t - inicio) / dur) : 1;
+    return Math.max(0.1, desde + (meta - desde) * avanceVel);
+}
+
+function actualizarStrums():Void {
+    if (capaFlechas == null) return;
+    var ver:Bool = !saliendo && vista == "" && avance > 0.01 && sonando >= 0 && !cargando() && FlxG.sound.music != null;
+    for (g in [capaColas, capaFlechas, capaCabezas]) g.visible = ver;
+    if (!ver) return;
+    if (strumChart != chartActual) leerStrums();
+    var t:Float = girando ? giroMeta : FlxG.sound.music.time;
+    // solo suenan las flechas si la cancion avanza sin saltos
+    var avanza:Bool = (!pausado || girando) && t > strumAntes && t - strumAntes < 500;
+    var antes:Float = strumAntes;
+    strumAntes = t;
+    var px:Float = 0.45 * velScrollEn(t);   // pixeles por milisegundo
+    var hasta:Float = t + FlxG.height / px;
+    if (strumDesde > strumLista.length) strumDesde = 0;
+    while (strumDesde > 0 && strumLista[strumDesde - 1].t + strumLista[strumDesde - 1].largo + 120 >= t) strumDesde--;
+    while (strumDesde < strumLista.length && strumLista[strumDesde].t + strumLista[strumDesde].largo + 120 < t) strumDesde++;
+
+    var k:Int = strumVivas.length - 1;
+    while (k >= 0) {
+        var v:Dynamic = strumVivas[k];
+        if (v.t > hasta || v.t + v.largo + 120 < t) {
+            quitarPiezas(v);
+            strumVivas.splice(k, 1);
+        }
+        k--;
+    }
+    var i:Int = strumDesde;
+    while (i < strumLista.length && strumLista[i].t <= hasta) {
+        var n:Dynamic = strumLista[i];
+        i++;
+        if (n.t + n.largo + 120 < t) continue;
+        if (n.o == null) crearPiezas(n);
+        moverPiezas(n, t, px);
+        var f:StrumNote = strums[n.col];
+        if (f == null || !avanza) continue;
+        if (antes < n.t && t >= n.t) {
+            f.playAnim("confirm", true);
+            if (n.o.cabeza != null) pintarStrum(f, n.o.moldes[n.o.moldes.length - 1]);
+            f.resetAnim = 0.15;
+        } else if (t > n.t && t < n.t + n.largo) f.resetAnim = 0.1;
+    }
+    for (f in strums) f.alpha = avance;
+}
+
 function onUpdate(elapsed:Float):Void {
     if (tiempoTxt == null) return;   // la pantalla no termino de crearse
+    leerCampo();
     animarEntradas(elapsed);
     animarSalientes(elapsed);
     if (saliendo) {
@@ -2108,6 +2752,7 @@ function onUpdate(elapsed:Float):Void {
         if (vista != "") cerrarAnim();
         else { salir(); return; }
     }
+    if (vista == "" && FlxG.keys.justPressed.S) elegir("buscar");
     if (vista == "") {
     if (FlxG.keys.justPressed.UP) mover(-1);
     if (FlxG.keys.justPressed.DOWN) mover(1);
@@ -2116,7 +2761,7 @@ function onUpdate(elapsed:Float):Void {
     if (FlxG.keys.justPressed.RIGHT) { cambiarLista(1); }
     teclasExtra();
     if (FlxG.mouse.wheel != 0) { desliz -= FlxG.mouse.wheel * ALTO; colocar(); }
-    if (FlxG.keys.justPressed.SPACE) { if (pausado) reproducir(); else pausar(); }
+    if (FlxG.keys.justPressed.SPACE) { if (pausado || actual == null) reproducir(); else pausar(); }
     }
 
     if (terminada) {
@@ -2152,17 +2797,7 @@ function onUpdate(elapsed:Float):Void {
         if (Math.abs(destino - avance) < 0.005) avance = destino;
         acomodar();
     }
-    if (activo && vis == null && !ligero) { abotMostrar(); subirCapa(); }
-    // si no se puede leer el audio, las barras golpean con el beat
-    if (activo && vis != null && !visReal) {
-        var pos:Float = beatEn(FlxG.sound.music.time);
-        var fuerza:Float = Math.min(1, (pos - Math.floor(pos)) * 2);
-        var inicio:Array<Int> = [4, 3, 1, 0, 1, 2, 3];
-        for (i in 0...7) {
-            var anim:Dynamic = vis.members[i].animation.curAnim;
-            anim.curFrame = Std.int(Math.round(inicio[i] + (5 - inicio[i]) * fuerza));
-        }
-    }
+    if (activo) sincronizarVoces(elapsed);
 
     for (b in botones) {
         if (b.t <= 0) continue;
@@ -2178,15 +2813,19 @@ function onUpdate(elapsed:Float):Void {
     if (!toco) puntero(FlxG.mouse.x, FlxG.mouse.y, FlxG.mouse.justPressed, FlxG.mouse.pressed, FlxG.mouse.justReleased);
     // el primer frame solo pone la pantalla de carga
     if (camCarga != null || !cargando()) cargarPasos();
+    actualizarStrums();
+    actualizarBpm(elapsed);
     if (vigilarCarga()) return;
     atenuar(elapsed);
-    moverBarras();
+    moverBarras(elapsed);
 }
 
 function onDestroy():Void {
+    quitarCampo();
+    NoteUtil.noteskins.resize(0);
     dejarDeEscuchar();
     FlxG.drawFramerate = fpsAntes;
     devolverGlobales();
-    FlxG.camera.zoom = 1;
+    reiniciarZoom();
     FlxG.autoPause = pausaAuto;
 }
