@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextureAtlas imagePath="CBK-crewmate.png">
+	<!-- Created using the Spritesheet and XML generator -->
+	<!-- https://uncertainprod.github.io/FNF-Spritesheet-XML-generator-Web -->
+	<SubTexture name="idle0000" x="0" y="713" width="287" height="326" frameX="-147" frameY="-54" frameWidth="640" frameHeight="480"/>
+	<SubTexture name="right0000" x="361" y="364" width="315" height="338" frameX="-132" frameY="-38" frameWidth="640" frameHeight="480"/>
+	<SubTexture name="right0001" x="363" y="0" width="385" height="337" frameX="-140" frameY="-39" frameWidth="640" frameHeight="480"/>
+	<SubTexture name="down0000" x="748" y="0" width="318" height="312" frameX="-140" frameY="-70" frameWidth="640" frameHeight="480"/>
+	<SubTexture name="down0001" x="748" y="312" width="306" height="323" frameX="-143" frameY="-59" frameWidth="640" frameHeight="480"/>
+	<SubTexture name="up0000" x="563" y="713" width="276" height="320" frameX="-154" frameY="-57" frameWidth="640" frameHeight="480"/>
+	<SubTexture name="up0001" x="287" y="713" width="276" height="323" frameX="-154" frameY="-56" frameWidth="640" frameHeight="480"/>
+	<SubTexture name="left0000" x="0" y="364" width="361" height="349" frameX="-195" frameY="-35" frameWidth="640" frameHeight="480"/>
+	<SubTexture name="left0001" x="0" y="0" width="363" height="364" frameX="-192" frameY="-19" frameWidth="640" frameHeight="480"/>
+</TextureAtlas>

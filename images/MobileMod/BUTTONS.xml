@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextureAtlas imagePath="BUTTONS.png">
+	<!-- Created using the Spritesheet and XML generator -->
+	<!-- https://uncertainprod.github.io/FNF-Spritesheet-XML-generator-Web -->
+	<SubTexture name="alert0000" x="0" y="100" width="100" height="94" frameX="2" frameY="-1" frameWidth="96" frameHeight="96"/>
+	<SubTexture name="cancel0000" x="0" y="0" width="100" height="100" frameX="2" frameY="2" frameWidth="96" frameHeight="96"/>
+	<SubTexture name="confirm0000" x="100" y="0" width="99" height="98" frameX="2" frameY="0" frameWidth="96" frameHeight="96"/>
+	<SubTexture name="Down0000" x="0" y="194" width="100" height="87" frameX="2" frameY="-5" frameWidth="96" frameHeight="96"/>
+	<SubTexture name="error0000" x="0" y="0" width="100" height="100" frameX="2" frameY="2" frameWidth="96" frameHeight="96"/>
+	<SubTexture name="Left0000" x="380" y="0" width="87" height="100" frameX="-4" frameY="2" frameWidth="96" frameHeight="96"/>
+	<SubTexture name="reboot0000" x="199" y="0" width="94" height="100" frameX="-1" frameY="2" frameWidth="96" frameHeight="96"/>
+	<SubTexture name="Right0000" x="293" y="0" width="87" height="100" frameX="-5" frameY="2" frameWidth="96" frameHeight="96"/>
+	<SubTexture name="unknown0000" x="380" y="100" width="64" height="100" frameX="-16" frameY="2" frameWidth="96" frameHeight="96"/>
+	<SubTexture name="Up0000" x="100" y="100" width="100" height="87" frameX="2" frameY="-4" frameWidth="96" frameHeight="96"/>
+</TextureAtlas>

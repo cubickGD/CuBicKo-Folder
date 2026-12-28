@@ -1,0 +1,10 @@
+{
+  "type": "playerSkin",
+  "price": 666,
+  "title": "CBK CREWMATE ",
+  "description": "sprites by Papas",
+  "node": {
+    "direction": "North",
+    "parent": "root"
+  }
+}

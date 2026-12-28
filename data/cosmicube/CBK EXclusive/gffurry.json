@@ -1,0 +1,10 @@
+{
+  "type": "speakerSkin",
+  "price": 0,
+  "title": "Girlfriend Furry",
+  "description": "a GF skin",
+  "node": {
+    "direction": "west",
+    "parent": "root"
+  }
+}

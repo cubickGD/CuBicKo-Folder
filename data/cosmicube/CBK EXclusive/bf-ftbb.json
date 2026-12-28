@@ -1,0 +1,10 @@
+{
+  "type": "playerSkin",
+  "price": 0,
+  "title": "[FTBB] Boyfriend",
+  "description": "a bf skin",
+  "node": {
+    "direction": "south",
+    "parent": "root"
+  }
+}

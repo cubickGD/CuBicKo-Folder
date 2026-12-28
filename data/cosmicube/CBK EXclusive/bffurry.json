@@ -1,0 +1,10 @@
+{
+  "type": "playerSkin",
+  "price": 0,
+  "title": "Boyfriend Furry",
+  "description": "a BF skin",
+  "node": {
+    "direction": "west",
+    "parent": "gffurry"
+  }
+}
