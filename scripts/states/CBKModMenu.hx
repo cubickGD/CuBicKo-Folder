@@ -407,6 +407,8 @@ var catIdx:Int = 0;
 var optIdx:Int = 0;
 var hasUnsavedChanges:Bool = false;
 var exiting:Bool = false;
+var salidaMenuT:Float = -1.0;
+var salidaMenuDur:Float = 0.35;
 var isMobile:Bool = false;
 
 var firstHud:Int = 3;
@@ -2810,9 +2812,6 @@ function exitMenu():Void {
     playSfx("cancel"); stopMenuModMusic(); restoreFreakyMenuMusic();
     salidaMenuT = prefAnim ? salidaMenuDur : 0.0;   // se desvanece igual que entro
 }
-
-var salidaMenuT:Float = -1.0;
-var salidaMenuDur:Float = 0.35;
 
 function salidaMenuUpdate(dt:Float):Void {
     salidaMenuT -= dt;
