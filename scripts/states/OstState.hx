@@ -84,6 +84,7 @@ var sel:Int = 0;
 var sonando:Int = -1;    // posicion dentro de cola
 var pausado:Bool = false;
 var auto:Bool = false;
+var robotAuto:Bool = false;
 var voces:Array<Dynamic> = [];
 var aviso:String = "";
 var errJson:String = "";   // por que fallo el ultimo json
@@ -212,6 +213,8 @@ var logVistos:Dynamic = new StringMap();   // para no repetir el mismo error cad
 var logAbiertos:Dynamic = new StringMap(); // archivos con fecha ya escrita en esta sesion
 var traceViejo:Dynamic = null;
 var registrando:Bool = false;
+
+var instrucsccions:FlxText; // para decirle al usuario que hace cada cosa
 
 function registrar(msg:Dynamic):Void {
     if (registrando) return;
@@ -1426,6 +1429,8 @@ function onCreate():Void {
     imagenSec = new FlxSprite();
     add(imagenSec);
     robotChico = animado("playrobot_ost", 0, 0, 0.75, caraRobot);
+    robotChico.animation.add("toOn", [2, 3, 4, 5, 6, 7, 0], 24, false);
+    robotChico.animation.add("toOff", [8, 9, 10, 11, 12, 13, 14], 24, false);
     robotChico.setPosition(FlxG.width - robotChico.width - 8, FlxG.height - robotChico.height - 8);
     volverTxt = texto(12, 678, 220, 22, false);
     volverTxt.text = tr("ost.back", "< BACK");
@@ -1455,6 +1460,44 @@ function onCreate():Void {
     entrar(volverTxt, 0, 80, 0.15);
     entrar(robotChico, 0, 140, 0.2);
     entrar(masTxt, 0, -60, 0.15);
+
+var holsisoyjarrey:String = 'Bienvenido al modo reproduccion o comoo vergas le llame cubick
+Puedes usar Boton V para silenciar las voces y Boton I para silenciar el instrumental
+Tambien las flechas de la izquierda y derecha para cambiar de cancion
+Como A para reproducir y S para pausar
+Y R para cambiar la velocidad de reproduccion
+';// "Hola"; // cuando explote lo lleno
+
+    instrucsccions = new FlxText(0,0, null, holsisoyjarrey);
+    instrucsccions.setFormat(
+        Paths.font("PhantomMuff.ttf"),
+        12,
+        FlxColor.WHITE,
+        "left"
+    );
+
+    instrucsccions.borderStyle = FlxTextBorderStyle.OUTLINE;
+    instrucsccions.borderColor = FlxColor.BLACK;
+    instrucsccions.borderSize = 2;
+
+    // instrucsccions.screenCenter();
+    instrucsccions.alpha = 1;
+    instrucsccions.visible = false;
+    instrucsccions.cameras = [FlxG.camera];
+
+    add(instrucsccions);
+
+    if (instrucsccions != null) {
+        // trace("creado"); 
+        instrucsccions.setPosition( // x,y
+            20,
+            (FlxG.height - instrucsccions.height) / 2
+        );
+        instrucsccions.text = holsisoyjarrey;
+
+    } else 
+        // trace("verga de toro");
+
 }
 
 // en el centro o en pequeño, el tocadisco queda a media opacidad si no se usa
@@ -1496,8 +1539,14 @@ function refrescar():Void {
     if (aviso != "") { nomTxt.text = tr("ost.load_failed", "COULD NOT LOAD"); autorTxt.text = aviso; }
     velTxt.text = "SPEED: " + velocidad + "x";
     modoTxt.text = "REMIX MODE: " + modo;
-    robotChico.animation.play(auto ? "on" : "off");
+    actualizarRobot(auto);
     if (cargando()) refrescarCarga();
+}
+
+function actualizarRobot(nuevo:Bool):Void {
+    if (robotAuto == nuevo) return;
+    robotAuto = nuevo;
+    robotChico.animation.play(nuevo ? "toOn" : "toOff", true);
 }
 
 function ponerCara():Void {
@@ -2902,6 +2951,12 @@ function actualizarStrums():Void {
     for (f in strums) f.alpha = avance;
 }
 
+function actualizarInstrucsccions():Void {
+    if (instrucsccions == null) return;
+    instrucsccions.visible = !saliendo && vista == "" && oculta && avance > 0.99
+        && sonando >= 0 && cara != null && !cargando();
+}
+
 function onUpdate(elapsed:Float):Void {
     if (tiempoTxt == null) return;   // la pantalla no termino de crearse
     leerCampo();
@@ -2988,6 +3043,7 @@ function onUpdate(elapsed:Float):Void {
     // el primer frame solo pone la pantalla de carga
     if (camCarga != null || !cargando()) cargarPasos();
     actualizarStrums();
+    actualizarInstrucsccions();
     actualizarIcono();
     actualizarBpm(elapsed);
     if (vigilarCarga()) return;
