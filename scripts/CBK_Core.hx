@@ -142,6 +142,7 @@ var mod_perfRampSecs:Float = 40.0;      // segundos bajo el porcentaje hasta lle
 var mod_perfBelowTime:Float = 0.0;      // tiempo acumulado bajo el porcentaje (sube el drenaje)
 var mod_multStep:Int = 100;   // notas seguidas necesarias para subir un nivel
 var mod_multTxt:Dynamic = null;
+var mod_multPop:Float = 0.0;   // rebote al subir de nivel
 var mod_multLast:Float = 0.0;
 var mod_multInit:Bool = false;
 var mod_multShown:Int = 0;
@@ -2687,7 +2688,12 @@ function mod_multUpdate(e) {
         mod_multLast = score;
     }
 
+    if (mod_multTxt != null && mod_multPop > 0.0) {
+        mod_multPop = Math.max(0.0, mod_multPop - e * 4.0);
+        mod_multTxt.scale.set(1.0 + mod_multPop * 0.35, 1.0 + mod_multPop * 0.35);
+    }
     if (mod_multTxt != null && tier != mod_multShown) {
+        if (tier > mod_multShown && mod_multShown > 0) mod_multPop = 1.0;
         mod_multShown = tier;
         mod_multTxt.text = "x" + tier;
         mod_multTxt.color = mod_multColor(tier);

@@ -42,6 +42,7 @@ var lineasNivel = [];
 var cancionMedida = ''; // canción ya medida o midiéndose
 var archivoNivel = '';
 var midiendoNivel = false;
+var ultimaRevision = 0;
 var inicioNivel = 0;
 
 var TITULOS = ['Resumen', 'Rendimiento', 'Memoria', 'Juego', 'Partida', 'Objetos', 'Sistema', 'Espacio y RAM'];
@@ -157,8 +158,13 @@ function cadaFrame()
 	
 	animar(delta);
 	revisarToque();
-	revisarMedida();
-	if (Std.isOfType(FlxG.state, PlayState)) revisarNivel();
+	// mirar el disco 2 veces por segundo basta mientras se mide
+	if ((midiendo || midiendoNivel) && ahora - ultimaRevision >= 500)
+	{
+		ultimaRevision = ahora;
+		revisarMedida();
+		if (midiendoNivel && Std.isOfType(FlxG.state, PlayState)) revisarNivel();
+	}
 	if (delta == 0) return;
 	
 	// buffer circular: no mueve toda la lista en cada frame
@@ -565,6 +571,18 @@ function dibujar()
 	numero.text = '' + fps;
 	numero.textColor = color;
 	
+	// minimizado solo se ve el número: no hace falta armar el resto
+	if (mini)
+	{
+		altoPanel = 40;
+		altoFondo = 40;
+		resumen.visible = false;
+		extremos.visible = false;
+		texto.visible = false;
+		dibujarFondo();
+		return;
+	}
+	
 	resumen.text = 'Real: ' + fps + '  |  Juego: ' + meta + ' FPS\n' + textoDisco + '\n' + textoRam;
 	
 	var menor = 0;
@@ -701,13 +719,18 @@ function dibujarFondo()
 	panel.x = 6;
 	panel.y = FlxG.stage.stageHeight - alto * ESCALA - 4;
 	
-	var clave = pagina + '_' + alto + '_' + mini;
+	var clave = pagina + '_' + alto + '_' + mini + '_' + numero.textColor;
 	if (clave == fondoDibujado) return;
 	fondoDibujado = clave;
 	
 	fondo.graphics.clear();
 	fondo.graphics.beginFill(0x101018, mini ? 0.45 : 0.65);
 	fondo.graphics.drawRoundRect(0, 0, mini ? 102 : ANCHO, alto, 16, 16);
+	fondo.graphics.endFill();
+	
+	// franja de color segun los FPS
+	fondo.graphics.beginFill(numero.textColor);
+	fondo.graphics.drawRoundRect(3, 8, 3, alto - 16, 3, 3);
 	fondo.graphics.endFill();
 	
 	// botón - (minimizar) o + (abrir)

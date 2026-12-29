@@ -130,7 +130,7 @@ function crearBotones() {
 			FlxG.state.add(cosa);
 		}
 
-		creados.push({datos: datos, icono: icono, titulo: titulo, x: titulo.x, yTitulo: titulo.y});
+		creados.push({datos: datos, icono: icono, titulo: titulo, x: titulo.x, yTitulo: titulo.y, base: icono.scale.x, zoom: 1.0});
 		derecha = x - SEPARACION;
 	}
 }
@@ -194,6 +194,14 @@ function onUpdate(elapsed:Float) {
 	for (boton in creados) {
 		boton.icono.alpha = Math.min(1, boton.icono.alpha + elapsed * 3);
 		boton.titulo.alpha = boton.icono.alpha;
+
+		// crece un poco al pasar por encima
+		var meta = FlxG.mouse.overlaps(boton.icono) ? 1.1 : 1.0;
+		if (boton.zoom != meta) {
+			boton.zoom += (meta - boton.zoom) * Math.min(1, elapsed * 12);
+			if (Math.abs(meta - boton.zoom) < 0.005) boton.zoom = meta;
+			boton.icono.scale.set(boton.base * boton.zoom, boton.base * boton.zoom);
+		}
 
 		if (FlxG.mouse.justPressed && (FlxG.mouse.overlaps(boton.icono) || FlxG.mouse.overlaps(boton.titulo))) {
 			elegir(boton);

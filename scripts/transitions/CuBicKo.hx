@@ -26,6 +26,10 @@ function onLoad()
 
 	logo.scale.set(inicio, inicio);
 
+	// gira un poco mientras crece o se encoge
+	logo.angle = entrando ? -25 : 0;
+	FlxTween.tween(logo, {angle: entrando ? 0 : 25}, 0.6, {ease: entrando ? FlxEase.cubeIn : FlxEase.cubeOut});
+
 	FlxTween.tween(logo.scale, {x: fin, y: fin}, 0.6, {
 		ease: entrando ? FlxEase.cubeIn : FlxEase.cubeOut,
 		onComplete: function(t) dispatchFinish()

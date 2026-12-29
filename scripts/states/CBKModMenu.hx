@@ -575,11 +575,8 @@ var C_ROW_LOCKED:Int = 0xFF141318;
 var C_CHIP_LOCKED:Int = 0xFF111015;
 var C_TEXT_LOCKED:Int = 0xFF64748B;
 var bgBase:FlxSprite;
+var lineaAcento:FlxSprite;   // linea de color bajo la cabecera
 
-// Boton al lado de la fecha y hora: abre otro state custom
-var cbkExtraState:String = "OstState";   // <- nombre de tu archivo en scripts/states/ (sin .hx)
-var cbkExtraLabel:String = "Ost";  // <- texto del boton
-var pExtra:Dynamic; var extraTxt:FlxText;
 
 // Boton "Stage Editor", tambien al lado de la hora
 var cbkStageLabel:String = "Stage Editor";
@@ -869,12 +866,12 @@ function applyAllTextIntros():Void {
 }
 
 function panelList():Array<Dynamic> {
-    if (allPanelsCache == null) allPanelsCache = [pTitle, pDate, pExtra, pStage, pConfig, pState, pLast, pCats, pList, pOpts, pDesc, pPrev, pBtns, pBot];
+    if (allPanelsCache == null) allPanelsCache = [pTitle, pDate, pStage, pConfig, pState, pLast, pCats, pList, pOpts, pDesc, pPrev, pBtns, pBot];
     return allPanelsCache;
 }
 
 function getPanelOrderIndex(p:Dynamic):Int {
-    if (p == pTitle) return 0; if (p == pDate || p == pExtra || p == pStage) return 1; if (p == pConfig) return 2;
+    if (p == pTitle) return 0; if (p == pDate || p == pStage) return 1; if (p == pConfig) return 2;
     if (p == pState) return 3; if (p == pLast) return 4; if (p == pCats) return 5;
     if (p == pList) return 6; if (p == pOpts) return 7; if (p == pDesc) return 8;
     if (p == pPrev) return 9; if (p == pBtns) return 9; if (p == pBot) return 10;
@@ -995,6 +992,7 @@ function applyPanelFillAndBorder(p:Dynamic, fillCol:Int, focused:Bool):Void {
 }
 
 function applyStaticPanelColors():Void {
+    if (lineaAcento != null) lineaAcento.color = accent;
     for (p in panelList()) {
         if (p == null) continue;
         var focused:Bool = isPanelFocused(p);
@@ -1897,14 +1895,6 @@ function switchToHudMenuState():Void {
     try { FlxG.switchState(() -> new funkin.states.PlayState()); } catch(e2:Dynamic) {}
 }
 
-function openExtraState():Void {
-    if (exiting) return;
-    exiting = true; setReturnToHudFlag(false);
-    if (hasUnsavedChanges) savePrefs(true);
-    playSfx("confirm"); stopMenuModMusic(); restoreFreakyMenuMusic();
-    try { FlxG.switchState(() -> new ScriptedState(cbkExtraState)); }
-    catch(e:Dynamic) { exiting = false; trace("[CBK] no se pudo abrir " + cbkExtraState + ": " + Std.string(e)); }
-}
 
 function openStageList():Void {
     if (exiting) return;
@@ -2818,8 +2808,20 @@ function exitMenu():Void {
     exiting = true; setReturnToHudFlag(false);
     if (hasUnsavedChanges) savePrefs(true);
     playSfx("cancel"); stopMenuModMusic(); restoreFreakyMenuMusic();
-    try { FlxG.switchState(() -> new funkin.states.FreeplayState()); }
-    catch(e:Dynamic) { try { FlxG.switchState(() -> new FreeplayState()); } catch(e2:Dynamic) { try { FlxG.resetState(); } catch(e3:Dynamic) {} } }
+    salidaMenuT = prefAnim ? salidaMenuDur : 0.0;   // se desvanece igual que entro
+}
+
+var salidaMenuT:Float = -1.0;
+var salidaMenuDur:Float = 0.35;
+
+function salidaMenuUpdate(dt:Float):Void {
+    salidaMenuT -= dt;
+    var a:Float = easeSmooth(salidaMenuT / salidaMenuDur);
+    for (c in FlxG.cameras.list) c.alpha = a;
+    if (salidaMenuT > 0.0) return;
+    salidaMenuT = -1.0;
+    try { FlxG.switchState(() -> new funkin.states.MainMenuState()); }
+    catch(e:Dynamic) { try { FlxG.resetState(); } catch(e2:Dynamic) {} }
 }
 
 function doAction(id:String):Void {
@@ -3077,18 +3079,16 @@ function layoutUI(force:Bool):Void {
     var optsW:Float = rightX - g - optsX; var rightW:Float = W - rightX;
 
     placePanel(pTitle, 0, 0, catsW, hdrH);
+    if (lineaAcento != null) boxAt(lineaAcento, 0, hdrH + 1.0, W, Math.max(2.0, Math.round(2.0 * ui)), accent, 0.9);
     var fX:Float = xMain; var fW:Float = Math.round(W * 0.495) - fX;
     var aX:Float = Math.round(W * 0.50); var aW:Float = Math.round(W * 0.685) - aX;
     var sX:Float = Math.round(W * 0.69); var sW:Float = Math.round(W * 0.805) - sX;
     var lX:Float = Math.round(W * 0.81); var lW:Float = W - lX;
     // la franja de la fecha se divide: fecha a la izquierda, boton a la derecha
     var stW:Float = Math.round(fW * 0.34); var stX:Float = fX + fW - stW;
-    var eW:Float = Math.round(fW * 0.20); var eX:Float = stX - g - eW;
-    fW = fW - stW - eW - g * 2.0;
+    fW = fW - stW - g;
     placePanel(pStage, stX, 0, stW, hdrH);
     placeTxt(stageTxt, stX + 4.0, (hdrH - fsz(16) * 1.25) * 0.5, stW - 8.0, fsz(16), accent, FlxTextAlign.CENTER); fitTxt(stageTxt, cbkStageLabel, fsz(16), accent, FlxTextAlign.CENTER, stW - 8.0, 0.0); registerTextIntro(stageTxt, 2, 0.0, 8.0, 1.0);
-    placePanel(pExtra, eX, 0, eW, hdrH);
-    placeTxt(extraTxt, eX + 4.0, (hdrH - fsz(16) * 1.25) * 0.5, eW - 8.0, fsz(16), accent, FlxTextAlign.CENTER); fitTxt(extraTxt, cbkExtraLabel, fsz(16), accent, FlxTextAlign.CENTER, eW - 8.0, 0.0); registerTextIntro(extraTxt, 2, 0.0, 8.0, 1.0);
     placePanel(pDate, fX, 0, fW, hdrH); placePanel(pConfig, aX, 0, aW, hdrH);
     var swapSt:Bool = (prefStatePos == "swap");
     placePanel(pState, swapSt ? lX : sX, 0, swapSt ? lW : sW, hdrH);
@@ -3897,7 +3897,6 @@ function winTap(px:Float, py:Float):Void {
 function handleTapAt(px:Float, py:Float):Void {
     if (winMode != 0) { winTap(px, py); return; }
     if (hitP(px, py, pLast)) { winOpen(); return; }
-    if (hitP(px, py, pExtra)) { openExtraState(); return; }
     if (hitP(px, py, pStage)) { openStageList(); return; }
     if (hitP(px, py, pConfig)) { playSfx("scroll"); openSystemSettings(); return; }
     if (hitP(px, py, pState)) { stateTap(px); return; }
@@ -4087,10 +4086,11 @@ function cargaArmar():Void {
     var w:Float = Math.max(320.0, FlxG.width); var h:Float = Math.max(240.0, FlxG.height);
         bgBase = addStatic(L_BG, new FlxSprite(0, 0)); boxAt(bgBase, 0, 0, w, h, C_BG, 1.0);
 
-        pTitle = mkPanel(); pDate = mkPanel(); pExtra = mkPanel(); pStage = mkPanel(); pConfig = mkPanel(); pState = mkPanel(); pLast = mkPanel();
+        pTitle = mkPanel(); pDate = mkPanel(); pStage = mkPanel(); pConfig = mkPanel(); pState = mkPanel(); pLast = mkPanel();
         pCats = mkPanel(); pList = mkPanel(); pOpts = mkPanel(); pDesc = mkPanel(); pBtns = mkPanel(); pPrev = mkPanel(); pBot = mkPanel();
+        lineaAcento = addStatic(L_UI, new FlxSprite(0, 0));
 
-        titleTxt = mkTxt(200, 34); dateTxt = mkTxt(300, 24); extraTxt = mkTxt(150, 16); stageTxt = mkTxt(150, 16); configTxt = mkTxt(200, 16);
+        titleTxt = mkTxt(200, 34); dateTxt = mkTxt(300, 24); stageTxt = mkTxt(150, 16); configTxt = mkTxt(200, 16);
         stateTxt = mkTxt(150, 14); lastTxt = mkTxt(200, 14);
         catsTitleTxt = mkTxt(150, 14); catRows = mkRows(catKeys.length);
         listTitleTxt = mkTxt(200, 14); listRows = mkRows(20);
@@ -4196,6 +4196,7 @@ function onUpdate(elapsed:Float):Void {
 
     var dt:Float = FlxMath.bound(elapsed, 0.0, 0.05);
     moverFps();
+    if (salidaMenuT >= 0.0) { salidaMenuUpdate(dt); return; }
     if (cargaPaso >= 0) { cargaUpdate(dt); return; }
     if (guardaT >= 0.0) { guardaUpdate(dt); return; }
     if (songsT >= 0.0) { songsUpdate(dt); return; }
@@ -4234,7 +4235,7 @@ function onUpdate(elapsed:Float):Void {
 function moverFps():Void {
     try {
         var st:Dynamic = FlxG.stage;
-        if (fpsObj == null) {
+        if (fpsObj == null && _frameCounter % 60 == 1) {   // si no aparece, se busca 1 vez por segundo y no cada frame
             for (cont in [FlxG.game.parent, st]) {
                 if (cont == null || fpsObj != null) continue;
                 for (i in 0...cont.numChildren) {
