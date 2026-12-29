@@ -5,24 +5,8 @@ import flixel.text.FlxText;
 import flixel.util.FlxSave;
 import funkin.scripting.ScriptedState;
 import funkin.Paths;
-import openfl.media.Sound;
-import sys.FileSystem;
-import sys.io.File;
 
 var settingsSave:FlxSave = null;
-
-// Música propia del menú principal:
-//   content/music/menu.ogg  -> archivo
-//   content/music/menu.txt  -> página de audio de Newgrounds (PRUEBA, manda sobre el archivo si carga)
-//       ejemplo: https://www.newgrounds.com/audio/listen/123456
-var MUSICA_OGG = 'content/music/menu.ogg';
-var MUSICA_LINK = 'content/music/menu.txt';
-var cancionMenu = null;
-var estadoMusica = '';    // se muestra en el menú principal para saber qué pasa
-var avisoMusica = null;
-var avisoTexto = '';
-var avisoVida = 0.0;
-var flote = 0.0;
 
 // Botones del menú principal (de derecha a izquierda)
 var BOTONES = [
@@ -98,73 +82,6 @@ function esMenuPrincipal(state):Bool {
 	return nombre != null && StringTools.endsWith(nombre, 'MainMenuState');
 }
 
-function cargarMusica() {
-	cancionMenu = null;
-	try {
-		estadoMusica = 'no encontré menu.ogg ni menu.txt en content/music/';
-		if (FileSystem.exists(MUSICA_OGG)) {
-			cancionMenu = Sound.fromFile(MUSICA_OGG);
-			estadoMusica = cancionMenu != null ? 'usando menu.ogg' : 'no pude leer menu.ogg';
-		}
-		if (!FileSystem.exists(MUSICA_LINK)) return;
-		var link = StringTools.trim(File.getContent(MUSICA_LINK));
-		var marca = 'newgrounds.com/audio/listen/';
-		var donde = link.indexOf(marca);
-		if (donde == -1) {
-			estadoMusica = 'menu.txt no tiene un enlace newgrounds.com/audio/listen/';
-			return;
-		}
-		// el número de la canción es lo que va después de /listen/
-		var id = Std.parseInt(link.substr(donde + marca.length));
-		if (id == null) {
-			estadoMusica = 'al enlace le falta el número de la canción';
-			return;
-		}
-		estadoMusica = 'descargando de Newgrounds...';
-		// descarga oficial: solo responde si el autor la permite
-		var carga = Sound.loadFromFile('https://www.newgrounds.com/audio/download/' + id);
-		carga.onComplete(function(sonido) {
-			// si el motor no pudo leer el MP3, se queda la música que había
-			if (sonido != null && sonido.length > 0) {
-				cancionMenu = sonido;
-				estadoMusica = 'usando la canción de Newgrounds';
-			}
-			else estadoMusica = 'el motor no pudo leer el MP3 de Newgrounds';
-		});
-		carga.onError(function(error) estadoMusica = 'falló la descarga: ' + error);
-	} catch (e:Dynamic) {
-		estadoMusica = 'error: ' + e;
-	}
-}
-
-// cambia la música del motor por la tuya solo en el menú principal
-function ponerMusica() {
-	if (cancionMenu == null) return;
-	if (FlxG.sound.music != null && Reflect.getProperty(FlxG.sound.music, '_sound') == cancionMenu) return;
-	FlxG.sound.playMusic(cancionMenu, 0.7, true);
-}
-
-// el aviso solo sale cuando cambia algo y se quita a los 5 segundos
-function mostrarEstado(elapsed:Float) {
-	if (estadoMusica != avisoTexto) {
-		avisoTexto = estadoMusica;
-		avisoVida = 5.0;
-		if (avisoMusica == null || FlxG.state.members.indexOf(avisoMusica) == -1) {
-			avisoMusica = new FlxText(FlxG.width - 430, 12, 420, '', 18);
-			avisoMusica.alignment = 'right';
-			avisoMusica.scrollFactor.set();
-			FlxG.state.add(avisoMusica);
-		}
-		avisoMusica.text = 'Música: ' + estadoMusica;
-		avisoMusica.visible = true;
-	}
-	if (avisoVida > 0 && avisoMusica != null) {
-		avisoVida -= elapsed;
-		avisoMusica.alpha = Math.max(0, Math.min(1, avisoVida));
-		if (avisoVida <= 0) avisoMusica.visible = false;
-	}
-}
-
 function crearBotones() {
 	var derecha = FlxG.width - MARGEN;
 	var lado = Std.int(96 * ESCALA);
@@ -236,13 +153,10 @@ function onLoad() {
 	settingsSave.bind('cbk_settings_data');
 	loadConfig();
 	applyConfig();
-	cargarMusica();
 }
 
 function onStateSwitchPost(newState) {
 	reiniciarBotones();
-	avisoMusica = null;
-	avisoTexto = '';
 	applyConfig();
 }
 
@@ -253,8 +167,6 @@ function onUpdate(elapsed:Float) {
 		enMenu = esMenuPrincipal(estadoVisto);
 	}
 	if (abriendo || !enMenu) return;
-	ponerMusica();
-	mostrarEstado(elapsed);
 
 	// se crean aquí para que queden por encima del fondo del menú
 	if (creados.length == 0 || FlxG.state.members.indexOf(creados[0].icono) == -1) {

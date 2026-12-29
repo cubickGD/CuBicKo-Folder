@@ -2605,7 +2605,8 @@ function leerStrums():Void {
                 linea = jugador ? 1 : 0;
             } else if (linea + 1 > strumLineas) strumLineas = linea + 1;
             var largo:Float = n[2] != null ? n[2] : 0;
-            strumLista.push({t: n[0] + ClientPrefs.noteOffset, largo: largo, col: (dato % 4) + linea * 4, o: null});
+            strumLista.push({t: n[0] + ClientPrefs.noteOffset, largo: largo, col: (dato % 4) + linea * 4, o: null,
+                gf: n[3] == "GF Sing" || (sec.gfSection == true && linea == (sec.mustHitSection == true ? 1 : 0))});
         }
     }
     strumLista.sort(function(a, b) return a.t > b.t ? 1 : (a.t < b.t ? -1 : 0));
@@ -2631,6 +2632,54 @@ function leerStrums():Void {
     } catch(e:Dynamic) { registrar("[OST] strums: " + Std.string(e)); }
 }
 
+// ---- color de las flechas segun el personaje (Char-Based Note Colors) ----
+// color de la barra de vida del json; si no lo trae, el del icono
+function colorPersonaje(personaje:String, mod:String):Int {
+    var clv:String = "hc:" + mod + "/" + personaje;
+    var guardado:Dynamic = colores.get(clv);
+    if (guardado != null) return guardado;
+    var orden:Array<Dynamic> = [];
+    for (r in raices()) if (r.mod == mod) orden.push(r);
+    for (r in raices()) if (r.mod != mod) orden.push(r);
+    var res:Dynamic = null;
+    for (r in orden) {
+        for (sub in ["/characters/", "/data/characters/"]) {
+            var j:Dynamic = leerJson(r.ruta + sub + personaje + ".json");
+            if (j == null) continue;
+            var c:Dynamic = j.healthbar_colors != null ? j.healthbar_colors : j.healthbar_colour;
+            if (c == null) c = j.healthbar_color;
+            if (Std.isOfType(c, Array)) res = 0xFF000000 | (Std.int(c[0]) << 16) | (Std.int(c[1]) << 8) | Std.int(c[2]);
+            else if (Std.isOfType(c, Int)) res = c;
+            break;
+        }
+        if (res != null) break;
+    }
+    if (res == null) res = colorDe(iconoDe(personaje, mod), mod, 0xFFA1A1A1);
+    colores.set(clv, res);
+    return res;
+}
+
+// quien canta esa nota en ese momento (respeta "Change Character")
+function personajeEn(n:Dynamic):String {
+    var rol:String = n.gf ? "gf" : ((n.col >= 4 && n.col < 8) ? "bf" : "dad");
+    var nombre:Dynamic = rol == "bf" ? chartActual.player1 : (rol == "dad" ? chartActual.player2 : chartActual.gfVersion);
+    if (nombre == null) nombre = rol == "gf" ? "gf" : (rol == "bf" ? "bf" : "dad");
+    for (e in fondoEv) {
+        if (e.t > n.t) break;
+        if (e.n != "change character" || e.b == "") continue;
+        var q:String = e.a.toLowerCase();
+        var cual:String = (q == "bf" || q == "boyfriend" || q == "0") ? "bf" : ((q == "gf" || q == "girlfriend" || q == "2") ? "gf" : "dad");
+        if (cual == rol) nombre = e.b;
+    }
+    return Std.string(nombre);
+}
+
+function coloresNota(n:Dynamic):Array<Int> {
+    var c:Int = colorPersonaje(personajeEn(n), actual.mod);
+    var oscuro:Int = 0xFF000000 | ((((c >> 16) & 255) >> 1) << 16) | ((((c >> 8) & 255) >> 1) << 8) | ((c & 255) >> 1);
+    return [c, 0xFFFFFFFF, oscuro];
+}
+
 // nombre de la animacion: "scroll" o "scroll0..3" segun la skin; si no existe ninguna, se crea
 function animNota(molde:Dynamic, anim:String, col:Int):String {
     if (molde.animation.exists(anim)) return anim;
@@ -2648,6 +2697,9 @@ function pieza(n:Dynamic, anim:String):FlxSprite {
     var molde:Note = new Note(n.t, n.col % 4, null, anim != "scroll", false, (n.col >= 4 && n.col < 8) ? 0 : 1);
     if (anim == "holdend") molde.isSustainEnd = true;
     n.o.moldes.push(molde);
+    var cols:Array<Int> = null;
+    try { cols = coloresNota(n); molde.setCustomColor(cols); }
+    catch(e:Dynamic) { registrar("[OST] color: " + Std.string(e)); }
     var nombre:String = animNota(molde, anim, n.col % 4);
     molde.animation.play(nombre, true);
     // motores nuevos: el color no va en "shader" sino en rgbGraphics, y un FlxSprite no lo dibuja
@@ -2660,6 +2712,7 @@ function pieza(n:Dynamic, anim:String):FlxSprite {
     if (usaRgb) {
         s.rgbGraphics.setColors(rgb.getColors());
         s.rgbGraphics.enabled = molde.rgbEnabled;
+        if (cols != null) { s.rgbGraphics.setColors(cols); s.rgbGraphics.enabled = true; }
     } else s.shader = molde.shader;
     s.antialiasing = molde.antialiasing;
     s.scale.set(molde.scale.x, molde.scale.y);
