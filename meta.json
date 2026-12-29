@@ -2,5 +2,8 @@
   "name": "CBK hud",
   "global": true,
   "iconFile": "CBK",
-  "defaultTransition": "SwipeTransition"
+  "windowTitle": "CBK hud",
+  "defaultTransition": "SwipeTransition",
+  "defaultFont": "PhantomMuff",
+  "stateRedirects": { }
 }
