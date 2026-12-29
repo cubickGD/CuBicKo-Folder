@@ -313,7 +313,7 @@ function boton(id:String, archivo:String, pre:String, x:Float, y:Float):Void {
         anims.push(["normNo", pre + "no_norm"]);
         anims.push(["clickNo", pre + "no_click"]);
     }
-    botones.push({id: id, spr: animado("buttons/" + archivo, x, y, 1, anims), t: 0.0, x: x, y: y});
+    botones.push({id: id, spr: animado("buttons/" + archivo, x, y, 1, anims), pad: null, t: 0.0});
 }
 
 // quita las comas antes de ] o } (fuera de los textos), que Json.parse no acepta
@@ -1432,6 +1432,7 @@ function onCreate():Void {
     masTxt = texto(FlxG.width - 232, 10, 220, 24, true);
     masTxt.text = tr("ost.more_things", "+ MÁS COSAS");
     crearStrums();
+    crearPads();
     var camBarra:FlxCamera = new FlxCamera();
     camBarra.bgColor = 0x00000000;
     FlxG.cameras.add(camBarra, false);
@@ -1463,7 +1464,7 @@ function atenuar(elapsed:Float):Void {
     var apretado:Bool = FlxG.mouse.pressed;
     for (t in FlxG.touches.list) if (t != null) { x = t.x; y = t.y; apretado = t.pressed; break; }
     var usando:Bool = apretado && !oculta && tocado(mesaImg, x, y);
-    if (apretado && oculta) for (b in botones) if (tocado(b.spr, x, y)) usando = true;
+    if (apretado && oculta) for (b in botones) if (b.pad != null && tocado(b.pad, x, y)) usando = true;
     if (girando || cargando() || usando) quieto = 0;
     else quieto += elapsed;
     var meta:Float = (oculta && vista == "" && quieto > 2) ? 0.5 : 1;
@@ -1475,10 +1476,7 @@ function atenuar(elapsed:Float):Void {
 function aplicarOpacidad():Void {
     var textosMesa:Array<Dynamic> = [nomTxt, autorTxt, tiempoTxt, bpmTxt, velTxt, modoTxt, giroTxt];
     for (m in mesa) {
-        var esBoton:Bool = false;
-        for (b in botones) if (b.spr == m.o) esBoton = true;
-        if (esBoton) m.o.alpha = opaco + (1 - opaco) * avance;   // al centro no se apagan
-        else if (textosMesa.indexOf(m.o) != -1) m.o.alpha = 1;
+        if (textosMesa.indexOf(m.o) != -1) m.o.alpha = 1;
         else m.o.alpha = opaco * (1 - avance);   // el tocadisco desaparece al centro
     }
     if (cara != null) cara.alpha = opaco + (1 - opaco) * avance;   // al centro no se apaga
@@ -1912,31 +1910,52 @@ function acomodarMesa():Void {
     acomodarBotones();
 }
 
-// los botones pasan del tocadisco a una fila grande abajo
+// ---- Botones moviles: solo en pantalla completa, en lugar de los del tocadisco ----
+// images/mobile controls/virtualpad/<nombre>.png (2 cuadros: normal | presionado)
+function crearPads():Void {
+    var mapa:Dynamic = {vocals: "v", inst: "i", slow: "left", play: "a", pause: "b", speed: "right", remix: "r"};
+    for (b in botones) {
+        var g:Dynamic = Paths.image("mobile controls/virtualpad/" + Reflect.field(mapa, b.id));
+        if (g == null) continue;
+        var s:FlxSprite = new FlxSprite();
+        s.loadGraphic(g, true, Std.int(g.width / 2), Std.int(g.height));
+        s.visible = false;
+        add(s);
+        b.pad = s;
+    }
+}
+
+// fila centrada abajo
 function acomodarBotones():Void {
     if (robotChico == null) return;
     var orden:Array<Dynamic> = [];
     for (id in ["vocals", "inst", "slow", "play", "pause", "speed", "remix"])
-        for (b in botones) if (b.id == id) orden.push(b);
-    var sumaW:Float = 0;
-    var maxH:Float = 1;
-    for (b in orden) { sumaW += b.spr.frameWidth; maxH = Math.max(maxH, b.spr.frameHeight); }
+        for (b in botones) if (b.id == id && b.pad != null) orden.push(b);
+    if (orden.length == 0) return;
     var hueco:Float = 10;
-    // mismo margen a los dos lados (libra "< BACK" y el robot) para que la fila quede centrada
+    // mismo margen a los dos lados (libra "< BACK" y el robot)
     var margen:Float = Math.max(130, FlxG.width - robotChico.x + 16);
-    var izq:Float = margen;
-    var der:Float = FlxG.width - margen;
-    var huecos:Float = hueco * (orden.length - 1);
-    // como mucho 100 px de alto, para no tapar las flechas en downscroll
-    var grande:Float = Math.min(1.4, Math.min((der - izq - huecos) / Math.max(1, sumaW), 100 / maxH));
-    var x:Float = (izq + der - (sumaW * grande + huecos)) / 2;
+    var fw:Float = orden[0].pad.frameWidth;
+    var fh:Float = orden[0].pad.frameHeight;
+    // como mucho 96 px de alto, para no tapar las flechas en downscroll
+    var k:Float = Math.min(96 / fh, (FlxG.width - margen * 2 - hueco * (orden.length - 1)) / (fw * orden.length));
+    var x:Float = (FlxG.width - (fw * k * orden.length + hueco * (orden.length - 1))) / 2;
     for (b in orden) {
-        var k:Float = 1 + (grande - 1) * avance;
-        b.spr.scale.set(k, k);
-        b.spr.updateHitbox();
-        var y:Float = FlxG.height - 8 - b.spr.frameHeight * grande;
-        b.spr.setPosition((b.x + corrido) * (1 - avance) + x * avance, b.y * (1 - avance) + y * avance);
-        x += b.spr.frameWidth * grande + hueco;
+        b.pad.scale.set(k, k);
+        b.pad.updateHitbox();
+        b.pad.setPosition(x, FlxG.height - 8 - fh * k);
+        x += fw * k + hueco;
+    }
+}
+
+function actualizarPads():Void {
+    for (b in botones) {
+        if (b.pad == null) continue;
+        b.pad.visible = avance > 0.01;
+        b.pad.alpha = avance;
+        b.pad.animation.frameIndex = b.t > 0 ? 1 : 0;
+        var apagado:Bool = (b.id == "vocals" && !conVoces) || (b.id == "inst" && !conInst);
+        b.pad.color = apagado ? 0xFF777777 : 0xFFFFFFFF;
     }
 }
 
@@ -2448,6 +2467,7 @@ function salir():Void {
     for (o in [panel, tituloTxt, flechaIzq, flechaDer, imagenSec].concat(nombres).concat(iconos)) fuera.push({o: o, dx: -340, dy: 0});
     for (m in mesa) fuera.push({o: m.o, dx: 0, dy: 720});
     if (cara != null) fuera.push({o: cara, dx: 0, dy: 720});
+    for (b in botones) if (b.pad != null) fuera.push({o: b.pad, dx: 0, dy: 140});
     for (o in [volverTxt, robotChico]) fuera.push({o: o, dx: 0, dy: 140});
     fuera.push({o: masTxt, dx: 0, dy: -60});
     for (f in fuera) entradas.push({o: f.o, ox: f.o.offset.x, oy: f.o.offset.y, dx: f.dx, dy: f.dy, t: 0.0, sale: true});
@@ -2475,7 +2495,11 @@ function pulsar(x:Float, y:Float):Void {
         return;
     }
     if (tocado(masTxt, x, y)) { abrir("mas"); return; }
-    for (b in botones) if (tocado(b.spr, x, y)) { accion(b); return; }
+    // en pantalla completa responden los botones moviles; si no, los del tocadisco
+    for (b in botones) {
+        var o:Dynamic = oculta ? b.pad : b.spr;
+        if (o != null && tocado(o, x, y)) { accion(b); return; }
+    }
     // el cuadro entre las dos flechas abre todas las secciones
     if (!oculta && x >= 102 && x <= 222 && y >= 32 && y <= 168 && listas.length > 0) {
         pagSec = Std.int(listaIdx / 15);
@@ -2648,8 +2672,8 @@ function colorPersonaje(personaje:String, mod:String):Int {
             if (j == null) continue;
             var c:Dynamic = j.healthbar_colors != null ? j.healthbar_colors : j.healthbar_colour;
             if (c == null) c = j.healthbar_color;
-            if (Std.isOfType(c, Array)) res = 0xFF000000 | (Std.int(c[0]) << 16) | (Std.int(c[1]) << 8) | Std.int(c[2]);
-            else if (Std.isOfType(c, Int)) res = c;
+            if (c != null && Std.string(c).charAt(0) == "[") res = 0xFF000000 | (Std.int(c[0]) << 16) | (Std.int(c[1]) << 8) | Std.int(c[2]);
+            else if (c != null) res = Std.parseInt(Std.string(c));
             break;
         }
         if (res != null) break;
@@ -2953,6 +2977,8 @@ function onUpdate(elapsed:Float):Void {
         var apagado:Bool = (b.id == "vocals" && !conVoces) || (b.id == "inst" && !conInst);
         if (b.t <= 0) b.spr.animation.play(apagado ? "normNo" : "norm");
     }
+
+    actualizarPads();
 
     var toco:Bool = cargando();
     if (!toco) for (t in FlxG.touches.list) {

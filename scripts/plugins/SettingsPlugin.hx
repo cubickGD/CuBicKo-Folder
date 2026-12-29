@@ -25,6 +25,7 @@ var tiempo = 0.0;
 var abriendo = false;
 var estadoVisto = null;
 var enMenu = false;
+var flote = 0.0; // avance de la animacion de los iconos
 
 var config:Dynamic = {
 	cbkMod: true,

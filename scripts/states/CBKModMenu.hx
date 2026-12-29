@@ -1009,7 +1009,7 @@ function recolorMobileButtons():Void {
             : ((b.id == "import") ? lerpColorARGB(C_PANEL, C_BG, 0.25) : lerpColorARGB(C_BG, C_PANEL, 0.2));
         b.bg.color = base;
         var bcol:Int = (b.id == "exit") ? C_MUTED : accent;
-        if (b.icon != null && b.icon.visible) b.icon.color = bcol;
+        if (b.icon != null && b.icon.visible && !b.pad) b.icon.color = bcol;
         if (b.txt != null && b.txt.visible) b.txt.color = bcol;
     }
 }
@@ -2912,6 +2912,20 @@ function layoutChips(it:Dynamic):Void {
     }
 }
 
+// images/mobile controls/virtualpad/<nombre>.png (2 cuadros: normal | presionado)
+function applyPad(b:Dynamic):Bool {
+    var name:String = (b.id == "save") ? "a" : ((b.id == "exit") ? "b" : "r");
+    var g:Dynamic = resolveImageAsset("mobile controls/virtualpad/" + name);
+    if (g == null || b.icon == null) return false;
+    b.icon.loadGraphic(g, true, Std.int(g.width / 2), Std.int(g.height));
+    var k:Float = Math.min((b.w - 8.0 * ui) / b.icon.frameWidth, (b.h - 8.0 * ui) / b.icon.frameHeight);
+    b.icon.scale.set(k, k);
+    b.icon.updateHitbox();
+    b.icon.color = 0xFFFFFFFF;
+    b.icon.visible = true;
+    return true;
+}
+
 function layoutButtons(rightX:Float, y:Float, rightW:Float, h:Float, pad:Float, g:Float):Void {
     ensureSpriteSheetsLoaded();
     placePanel(pBtns, rightX, y, rightW, h);
@@ -2922,9 +2936,11 @@ function layoutButtons(rightX:Float, y:Float, rightW:Float, h:Float, pad:Float, 
         b.x = gx + i * (bw + g); b.y = y + pad; b.w = bw; b.h = bhh;
         boxAt(b.bg, b.x, b.y, b.w, b.h, C_BG, 0.95); b.bg.visible = true;
         var bcol:Int = (b.id == "exit") ? C_MUTED : accent;
-        var hasSpr:Bool = (b.icon != null) && applyAtlasSubTexture(b.icon, cachedMobileFrames, getButtonSubTexture(b.id), b.w - 8.0 * ui, b.h - 8.0 * ui, bcol, 1.0);
+        b.pad = applyPad(b);
+        var hasSpr:Bool = b.pad || (b.icon != null) && applyAtlasSubTexture(b.icon, cachedMobileFrames, getButtonSubTexture(b.id), b.w - 8.0 * ui, b.h - 8.0 * ui, bcol, 1.0);
         if (hasSpr) { b.baseScale = b.icon.scale.x; b.icon.setPosition(b.x + (b.w - b.icon.width) * 0.5, b.y + (b.h - b.icon.height) * 0.5); }
         else if (b.icon != null) b.icon.visible = false;
+        if (b.pad) b.bg.alpha = 0.0;   // sigue "visible" para recibir el toque
         b.txt.visible = !hasSpr;
         if (!hasSpr) {
             var bsz:Int = fsz(15); b.txt.fieldWidth = b.w - 6.0;
@@ -4111,7 +4127,7 @@ function cargaArmar():Void {
             {id: "exit", label: A("menu.cancel", "Cancel")}
         ];
         btns = [];
-        for (d in defs) btns.push({id: d.id, label: d.label, bg: addStatic(L_UI, new FlxSprite(0, 0)), icon: addObj(L_UI, new FlxSprite(0, 0)), txt: mkTxt(100, 15), x: 0.0, y: 0.0, w: 10.0, h: 10.0, baseScale: 1.0});
+        for (d in defs) btns.push({id: d.id, label: d.label, bg: addStatic(L_UI, new FlxSprite(0, 0)), icon: addObj(L_UI, new FlxSprite(0, 0)), txt: mkTxt(100, 15), pad: false, x: 0.0, y: 0.0, w: 10.0, h: 10.0, baseScale: 1.0});
 
         botTxt = mkTxt(400, 13); verTxt = mkTxt(200, 14);
         pvInit();
@@ -4200,6 +4216,7 @@ function onUpdate(elapsed:Float):Void {
     if (guardaT >= 0.0) { guardaUpdate(dt); return; }
     if (songsT >= 0.0) { songsUpdate(dt); return; }
     updateBasicAnimations(dt);
+    for (b in btns) if (b.pad) b.icon.animation.frameIndex = (activeBtnPressId == b.id) ? 1 : 0;
     pvUpdate(dt);
     moverNieve(dt);
     winUpdate(dt);
