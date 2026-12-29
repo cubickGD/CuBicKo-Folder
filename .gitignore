@@ -1,0 +1,27 @@
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.log
+*.swp
+*.swo
+*~
+
+# other trash
+data/stages/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Haxe/build caches
+.haxelib/
+.cache/
+cache/
+dump/
+export/
+build/
+bin/
+obj/
+

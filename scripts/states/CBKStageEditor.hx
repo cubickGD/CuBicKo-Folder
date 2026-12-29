@@ -98,7 +98,7 @@ function baseDir():String {
     return base;
 }
 
-function modData():String { return baseDir() + "content/CuBicKo Folder/data/stages/"; }
+function modData():String { return baseDir() + "content/CuBicKo-Folder/data/stages/"; }
 
 function isFolderStage(path:String):Bool { return StringTools.endsWith(path, "/data.json"); }
 
@@ -113,9 +113,13 @@ function dataPath():String {
     return modData() + parts[parts.length - 1];
 }
 
-function modImages():String { return baseDir() + "content/CuBicKo Folder/images/"; }
+function modImages():String { return baseDir() + "content/CuBicKo-Folder/images/"; }
 
-function num(v:Dynamic, i:Int, fb:Float):Float { return (v != null && v.length > i) ? v[i] : fb; }
+function num(v:Dynamic, i:Int, fb:Float):Float {
+    if (v == null || Std.string(Type.typeof(v)) != "TClass(Class<Array>)") return fb;
+    var list:Array<Dynamic> = v;
+    return (list.length > i) ? list[i] : fb;
+}
 
 function round2(v:Float):Float { return Math.round(v * 100) / 100; }
 
@@ -215,7 +219,10 @@ function hit(it:Dynamic, px:Float, py:Float):Bool {
 
 // ---------- cámaras ----------
 
-function stageZoom():Float { return (data.defaultZoom == null) ? 0.9 : data.defaultZoom; }
+function stageZoom():Float {
+    var t:String = (data.defaultZoom == null) ? "" : Std.string(Type.typeof(data.defaultZoom));
+    return (t == "TInt" || t == "TFloat") ? data.defaultZoom : 0.9;
+}
 
 // punto al que mira la cámara del juego (fórmula de Psych)
 function camPoint(i:Int):Dynamic {
@@ -605,39 +612,34 @@ function sendToStages(asset:String, folder:String):String {
 
 // escribe el JSON con el mismo orden y formato que los stages del juego
 function fmt(v:Dynamic, pad:String):String {
-    if (v == null || Std.isOfType(v, String) || Std.isOfType(v, Float) || Std.isOfType(v, Bool)) return Json.stringify(v);
-    var inner:String = pad + "\t";
-    var out:Array<String> = [];
-    if (Std.isOfType(v, Array)) {
+    var t:String = Std.string(Type.typeof(v));
+    if (t == "TNull" || t == "TInt" || t == "TFloat" || t == "TBool" || t == "TClass(Class<String>)") return Json.stringify(v);
+    if (t == "TClass(Class<Array>)") {
         var list:Array<Dynamic> = v;
         if (list.length == 0) return "[]";
+        var inner:String = pad + "\t";
+        var out:Array<String> = [];
         var simple:Bool = true;
         for (e in list) {
-            if (!(Std.isOfType(e, Float) || Std.isOfType(e, String) || Std.isOfType(e, Bool))) simple = false;
+            var et:String = Std.string(Type.typeof(e));
+            if (et != "TNull" && et != "TInt" && et != "TFloat" && et != "TBool" && et != "TClass(Class<String>)") simple = false;
             out.push(fmt(e, inner));
         }
         if (simple) return "[ " + out.join(", ") + " ]";
         return "[\n" + inner + out.join(",\n" + inner) + "\n" + pad + "]";
     }
+    var inner:String = pad + "\t";
+    var out:Array<String> = [];
     for (k in Reflect.fields(v)) out.push(Json.stringify(k) + ": " + fmt(Reflect.field(v, k), inner));
     return "{\n" + inner + out.join(",\n" + inner) + "\n" + pad + "}";
 }
 
 function stageJson():String {
-    if (data.directory == null) data.directory = "";
-    if (data.defaultZoom == null) data.defaultZoom = 0.9;
-    if (data.isPixelStage == null) data.isPixelStage = false;
-    var head:Array<String> = ["directory", "defaultZoom", "isPixelStage"];
-    var chars:Array<String> = ["boyfriend", "girlfriend", "opponent"];
-    var keys:Array<String> = head.concat(chars);
-    for (k in Reflect.fields(data)) if (keys.indexOf(k) < 0) keys.push(k);
-    var out:String = "{\n";
-    for (i in 0...keys.length) {
-        var k:String = keys[i];
-        if (k == "boyfriend") out += "\n";
-        out += "\t" + Json.stringify(k) + ": " + fmt(Reflect.field(data, k), "\t") + (i < keys.length - 1 ? "," : "") + "\n";
-    }
-    return out + "}\n";
+    if (data.directory == null || Std.string(Type.typeof(data.directory)) != "TClass(Class<String>)") data.directory = "";
+    var zoomType:String = (data.defaultZoom == null) ? "" : Std.string(Type.typeof(data.defaultZoom));
+    if (zoomType != "TInt" && zoomType != "TFloat") data.defaultZoom = 0.9;
+    if (data.isPixelStage == null || Std.string(Type.typeof(data.isPixelStage)) != "TBool") data.isPixelStage = false;
+    return Json.stringify(data) + "\n";
 }
 
 function save(toData:Bool):Void {
