@@ -486,8 +486,6 @@ ost.format= bytes, format:
 ost.cant_read=Could not read 
 ost.no_folder=No folder in songs/
 ost.no_inst=No Inst in 
-<<<<<<< HEAD
-=======
 ost.more=+ MORE
 ost.manual=MANUAL
 ost.m_auto=AUTO-NEXT: 
@@ -545,4 +543,21 @@ ost.all=ALL SONGS
 ost.loading_song=LOADING SONG
 ost.loading_stage=Loading stage
 ost.sections=SECTIONS
->>>>>>> 4cd4c67 (Initial commit)
+ost.f_all=ALL
+ost.f_base=BASE GAME
+ost.l_audio=Preparing audio
+ost.l_inst=Instrumental
+ost.l_voices=Voices
+ost.loading=Loading
+ost.m_lite=LITE MODE: 
+ost.m_random=RANDOM SONG
+ost.m_repeat=REPEAT: 
+ost.m_vis=VISUALIZER: 
+ost.more_things=+ MORE STUFF
+ost.no_results=NO RESULTS
+ost.other=OTHER
+ost.search=SEARCH SONG
+ost.search_hint=TAP TO TYPE A SONG NAME
+ost.vis_bars=BARS
+ost.vis_circle=CIRCLE
+ost.vis_mirror=MIRROR

@@ -486,8 +486,6 @@ ost.format= bytes, formato:
 ost.cant_read=Nao foi possivel ler 
 ost.no_folder=Sem pasta em songs/
 ost.no_inst=Sem Inst em 
-<<<<<<< HEAD
-=======
 ost.more=+ MAIS
 ost.manual=MANUAL
 ost.m_auto=AUTOMÁTICO: 
@@ -545,4 +543,21 @@ ost.all=TODAS
 ost.loading_song=CARREGANDO MÚSICA
 ost.loading_stage=Carregando stage
 ost.sections=SEÇÕES
->>>>>>> 4cd4c67 (Initial commit)
+ost.f_all=TODAS
+ost.f_base=JOGO BASE
+ost.l_audio=Preparando áudio
+ost.l_inst=Instrumental
+ost.l_voices=Vozes
+ost.loading=Carregando
+ost.m_lite=MODO LEVE: 
+ost.m_random=MÚSICA ALEATÓRIA
+ost.m_repeat=REPETIR: 
+ost.m_vis=VISUALIZADOR: 
+ost.more_things=+ MAIS COISAS
+ost.no_results=SEM RESULTADOS
+ost.other=OUTROS
+ost.search=BUSCAR MÚSICA
+ost.search_hint=TOQUE PARA ESCREVER UMA MÚSICA
+ost.vis_bars=BARRAS
+ost.vis_circle=CÍRCULO
+ost.vis_mirror=ESPELHO
