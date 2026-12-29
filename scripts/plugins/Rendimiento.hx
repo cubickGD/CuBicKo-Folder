@@ -74,8 +74,8 @@ function onLoad()
 	panel.mouseEnabled = false;
 	panel.mouseChildren = false;
 	panel.visible = false;
-	panel.x = FlxG.save.data.rendX != null ? FlxG.save.data.rendX : 10;
-	panel.y = FlxG.save.data.rendY != null ? FlxG.save.data.rendY : 3;
+	panel.x = FlxG.save.data.rendX != null ? FlxG.save.data.rendX : FlxG.width;
+	panel.y = FlxG.save.data.rendY != null ? FlxG.save.data.rendY : FlxG.height;
 	
 	panel.scaleX = ESCALA;
 	panel.scaleY = ESCALA;
