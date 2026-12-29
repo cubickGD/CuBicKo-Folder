@@ -1495,8 +1495,10 @@ Y R para cambiar la velocidad de reproduccion
         );
         instrucsccions.text = holsisoyjarrey;
 
-    } else 
+    } else {
         // trace("verga de toro");
+    }
+     
 
 }
 
